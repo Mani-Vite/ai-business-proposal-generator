@@ -103,7 +103,7 @@ export function connectChat({ url, draftSave, getActive, getSections, applySugge
         resolve("The draft changed. Request a new suggestion.");
         return;
       }
-      applySuggestion(reply.section_key, original, reply.proposed_text);
+      applySuggestion(reply.section_key, reply.proposed_text);
       resolve("Applied");
     });
     discard.addEventListener("click", () => {

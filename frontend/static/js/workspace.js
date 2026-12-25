@@ -1,6 +1,7 @@
 import { request } from "./api.js";
 import { connectChat } from "./chat.js";
 import { DraftSave } from "./save.js";
+import { EditHistory } from "./edit-history.js";
 import { connectSaveConflict } from "./save-conflict.js";
 import { connectTimelineEditor, renderPhaseDiagram } from "./diagram.js";
 import { reviewDraft } from "./export-review.js";
@@ -14,6 +15,9 @@ const paper = document.querySelector("#proposal-paper");
 const canvas = document.querySelector("#canvas");
 const viewBar = document.querySelector(".document-view-bar");
 const viewButtons = [...viewBar.querySelectorAll("[data-document-view]")];
+const undoButton = document.querySelector("#undo-edit");
+const redoButton = document.querySelector("#redo-edit");
+const historyStatus = document.querySelector("#edit-history-status");
 const pageGrid = document.querySelector("#proposal-grid");
 const gridCards = [...pageGrid.querySelectorAll("[data-grid-page]")];
 const sheets = Object.fromEntries([...paper.children].map((sheet) => [sheet.id.slice(5), sheet]));
@@ -40,7 +44,6 @@ const exportButtons = [...document.querySelectorAll("[data-format]")];
 let active = null;
 let jumpPosition = null;
 let openPreview = null;
-const undoBySection = new Map();
 connectLayout();
 const bodies = {};
 
@@ -81,11 +84,7 @@ function selectSection(key) {
 }
 
 function updateEditor(key, value, redraw = true) {
-  if (bodies[key] !== value) {
-    if (openPreview?.key === key) closePreview();
-    undoBySection.delete(key);
-    document.querySelector(`[data-suggestion-undo="${key}"]`).hidden = true;
-  }
+  if (bodies[key] !== value && openPreview?.key === key) closePreview();
   bodies[key] = value;
   const preview = editors[key];
   if (redraw) renderSection(preview, value);
@@ -110,7 +109,7 @@ function refreshGridPage(key) {
   copy.classList.add("page-grid-paper");
   copy.removeAttribute("id");
   copy.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"));
-  copy.querySelectorAll("[data-suggestion-document], [data-suggestion-undo], [data-edit-notice], .timeline-heading button")
+  copy.querySelectorAll("[data-suggestion-document], [data-edit-notice], .timeline-heading button")
     .forEach((element) => element.remove());
   const previewBody = copy.querySelector("[data-body]");
   previewBody.hidden = false;
@@ -301,23 +300,67 @@ async function loadWorkspace() {
     }
   });
 
+  const history = new EditHistory();
   const documentTitle = titleInputs[1];
-  for (const input of titleInputs) {
-    input.value = draft.title;
-    input.disabled = false;
-    input.addEventListener("input", () => {
-      const title = input.value.replace(/[\r\n]+/g, " ");
-      for (const field of titleInputs) if (field.value !== title) field.value = title;
-      reflowTitle();
-      if (!pageGrid.hidden) refreshGridPage("scope");
-      save.editField("title", input.value.trim());
-    });
+  const fields = Object.fromEntries(metadataInputs.map((input) => [input.dataset.field, [input]]));
+  fields.title = titleInputs;
+  const fieldValues = {};
+
+  function updateHistoryButtons() {
+    undoButton.disabled = !history.past.length;
+    redoButton.disabled = !history.future.length;
   }
-  for (const input of metadataInputs) {
-    const field = input.dataset.field;
-    input.value = draft[field] ?? "";
-    input.addEventListener("input", () => save.editField(field, input.value.trim() || null));
+
+  function setField(key, text, typing = false) {
+    const value = text.trim() || (key === "title" ? "" : null);
+    const before = fieldValues[key];
+    fieldValues[key] = value;
+    for (const input of fields[key]) {
+      if (input.value !== text) input.value = text;
+    }
+    if (key === "title") reflowTitle();
+    if (!pageGrid.hidden) refreshGridPage("scope");
+    if (typing) history.record({ kind: "field", key, before, after: value }, { typing: true });
+    if (before !== value) save.editField(key, value);
+    updateHistoryButtons();
   }
+
+  for (const [key, inputs] of Object.entries(fields)) {
+    fieldValues[key] = draft[key];
+    for (const input of inputs) {
+      input.value = draft[key] ?? "";
+      input.disabled = false;
+      input.addEventListener("input", () => setField(key, input.value.replace(/[\r\n]+/g, " "), true));
+      input.addEventListener("blur", () => history.seal());
+    }
+  }
+
+  function setSection(key, value, { record = true, typing = false } = {}) {
+    const before = bodies[key];
+    if (before === value) return;
+    if (record) history.record({ kind: "section", key, before, after: value }, { typing });
+    updateEditor(key, value, !typing);
+    save.editSection(key, value);
+    updateHistoryButtons();
+  }
+
+  function applyHistory(direction) {
+    const change = history[direction]();
+    if (!change) return;
+    const { kind, key, before, after } = change;
+    const value = direction === "undo" ? before : after;
+    const scrollTop = canvas.scrollTop;
+    if (kind === "section") setSection(key, value, { record: false });
+    else setField(key, value ?? "");
+    canvas.scrollTop = scrollTop;
+    historyStatus.textContent = direction === "undo" ? "Edit undone." : "Edit redone.";
+    // Keep the history accessible when the activated control runs out of entries.
+    const button = direction === "undo" ? undoButton : redoButton;
+    const alternate = direction === "undo" ? redoButton : undoButton;
+    if (button.disabled) alternate.focus({ preventScroll: true });
+  }
+  undoButton.addEventListener("click", () => applyHistory("undo"));
+  redoButton.addEventListener("click", () => applyHistory("redo"));
 
   documentTitle.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.isComposing) event.preventDefault();
@@ -330,12 +373,9 @@ async function loadWorkspace() {
     connectSectionEditor(key, editor, {
       onFocus: () => selectSection(key),
       getValue: () => bodies[key],
-      onEdit: (value) => {
-        if (bodies[key] === value) return;
-        updateEditor(key, value, false);
-        save.editSection(key, value);
-      },
+      onEdit: (value) => setSection(key, value, { typing: true }),
     });
+    editor.addEventListener("blur", () => history.seal());
   }
   for (const button of document.querySelectorAll("[data-jump]")) {
     button.disabled = false;
@@ -377,16 +417,8 @@ async function loadWorkspace() {
   }, { passive: true });
   selectSection(sectionNodes[0].dataset.key);
 
-  function editSection(key, value) {
-    if (editors[key] === document.activeElement) editors[key].blur();
-    updateEditor(key, value);
-    save.editSection(key, value);
-    jumpTo(key);
-  }
-
   connectTimelineEditor(() => bodies.plan, (value) => {
-    updateEditor("plan", value);
-    save.editSection("plan", value);
+    setSection("plan", value);
     save.flush().catch(() => {});
   });
   connectChat({
@@ -394,18 +426,9 @@ async function loadWorkspace() {
     getActive: () => active,
     getSections: () => ({ ...bodies }),
     showPreview, closePreview,
-    applySuggestion(key, original, proposed) {
+    applySuggestion(key, proposed) {
       const heading = document.querySelector("#heading-" + key);
-      editSection(key, proposed);
-      undoBySection.set(key, original);
-      const actions = document.querySelector(`[data-suggestion-undo="${key}"]`);
-      actions.hidden = false;
-      actions.querySelector("button").onclick = () => {
-        if (!undoBySection.has(key)) return;
-        editSection(key, undoBySection.get(key));
-        heading.focus({ preventScroll: true });
-        jumpTo(key, heading);
-      };
+      setSection(key, proposed);
       jumpTo(key, heading);
       heading.focus({ preventScroll: true });
     },
@@ -416,11 +439,13 @@ async function loadWorkspace() {
     button: retry,
     loadLatest: () => request(url),
     applyDraft: (merged) => {
-      for (const input of titleInputs) input.value = merged.title;
-      reflowTitle();
-      for (const input of metadataInputs) {
-        input.value = merged[input.dataset.field] ?? "";
+      history.clear();
+      updateHistoryButtons();
+      for (const [key, inputs] of Object.entries(fields)) {
+        fieldValues[key] = merged[key];
+        for (const input of inputs) input.value = merged[key] ?? "";
       }
+      reflowTitle();
       for (const [key, value] of Object.entries(merged.sections)) updateEditor(key, value);
     },
   });

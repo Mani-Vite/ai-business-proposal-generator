@@ -68,6 +68,15 @@
             <button type="button" data-document-view="single" aria-controls="proposal-paper" aria-pressed="true" disabled>Single</button>
             <button type="button" data-document-view="grid" aria-controls="proposal-grid" aria-pressed="false" disabled>Grid</button>
           </div>
+          <div class="document-history-controls" role="group" aria-label="Edit history">
+            <button id="undo-edit" type="button" aria-label="Undo" title="Undo" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 14-5-5 5-5M4 9h10a5 5 0 0 1 0 10h-3"/></svg>
+            </button>
+            <button id="redo-edit" type="button" aria-label="Redo" title="Redo" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5m5 5H10a5 5 0 0 0 0 10h3"/></svg>
+            </button>
+          </div>
+          <span class="sr-only" id="edit-history-status" role="status"></span>
         </div>
         <div id="proposal-grid" class="page-grid" aria-label="Proposal pages" hidden>
           {% for key, label in headings.items() %}
@@ -123,10 +132,6 @@
                 </div>
                 <p data-preview-note>Highlights show additions and edits.</p>
                 <div class="section-preview" data-suggestion-body></div>
-              </div>
-              <div class="section-tools suggestion-undo" data-suggestion-undo="{{ key }}" hidden>
-                <span role="status">Suggestion applied</span>
-                <button type="button" class="button button-secondary button-small" data-undo-suggestion>Undo</button>
               </div>
               <div class="section-preview" id="body-{{ key }}" data-body="{{ key }}"></div>
               <p class="section-edit-notice" data-edit-notice="{{ key }}" role="status" hidden></p>
