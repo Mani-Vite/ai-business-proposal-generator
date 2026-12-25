@@ -5,8 +5,8 @@ from pathlib import Path
 from sqlalchemy import URL, create_engine, event, insert, inspect, literal, select, union_all, update
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
-from .models import Base, ChatMessage, Proposal, ProposalSection
-from .schemas import GeneratedProposal, SaveRequest, SECTION_HEADINGS
+from .models import Base, ChatMessage, Proposal, ProposalSection, ProposalVersion
+from .schemas import GeneratedProposal, Metadata, SaveRequest, SECTION_HEADINGS
 
 
 class MissingProposal(Exception):
@@ -15,6 +15,13 @@ class MissingProposal(Exception):
 
 class StaleRevision(Exception):
     pass
+
+
+class MissingVersion(Exception):
+    pass
+
+
+VERSION_FIELDS = ("title", *Metadata.model_fields)
 
 
 def utc_now() -> str:
@@ -134,6 +141,80 @@ class Database:
                     raise MissingProposal
                 section.body = body
             return {"id": proposal_id, "revision": new_revision, "updated_at": timestamp}
+
+    @staticmethod
+    def version_record(session: Session, proposal_id: int, version_id: int) -> ProposalVersion:
+        version = session.scalar(select(ProposalVersion).where(
+            ProposalVersion.proposal_id == proposal_id, ProposalVersion.id == version_id,
+        ))
+        if version is None:
+            raise MissingVersion
+        return version
+
+    @staticmethod
+    def snapshot(proposal: Proposal) -> dict:
+        return {
+            **{key: getattr(proposal, key) for key in VERSION_FIELDS},
+            "sections": {section.section_key: section.body for section in proposal.sections},
+        }
+
+    @staticmethod
+    def lock_revision(session: Session, proposal_id: int, revision: int) -> Proposal:
+        # Acquire SQLite's write lock before reading the snapshot and its sections.
+        row = session.scalar(update(Proposal).where(
+            Proposal.id == proposal_id, Proposal.revision == revision,
+        ).values(revision=Proposal.revision).returning(Proposal))
+        if row is None:
+            Database.raise_write_conflict(session, proposal_id)
+        return row
+
+    def versions(self, proposal_id: int) -> list[dict]:
+        with self.sessions.begin() as session:
+            if session.get(Proposal, proposal_id) is None:
+                raise MissingProposal
+            query = select(
+                ProposalVersion.id, ProposalVersion.name, ProposalVersion.source_revision, ProposalVersion.created_at,
+            ).where(ProposalVersion.proposal_id == proposal_id).order_by(
+                ProposalVersion.created_at.desc(), ProposalVersion.id.desc(),
+            )
+            return [dict(row) for row in session.execute(query).mappings()]
+
+    def read_version(self, proposal_id: int, version_id: int) -> dict:
+        with self.sessions.begin() as session:
+            return column_values(self.version_record(session, proposal_id, version_id))
+
+    def create_version(self, proposal_id: int, revision: int, name: str) -> dict:
+        with self.sessions.begin() as session:
+            proposal = self.lock_revision(session, proposal_id, revision)
+            version = ProposalVersion(
+                proposal_id=proposal_id, source_revision=revision, name=name,
+                created_at=utc_now(), snapshot=self.snapshot(proposal),
+            )
+            session.add(version)
+            session.flush()
+            return {"id": version.id, "name": version.name, "created_at": version.created_at,
+                    "source_revision": revision}
+
+    def restore_version(self, proposal_id: int, version_id: int, revision: int) -> dict:
+        with self.sessions.begin() as session:
+            proposal = self.lock_revision(session, proposal_id, revision)
+            selected = self.version_record(session, proposal_id, version_id)
+            current = self.snapshot(proposal)
+            restored = selected.snapshot
+            if current != restored:
+                timestamp = utc_now()
+                session.add(ProposalVersion(
+                    proposal_id=proposal_id, source_revision=revision,
+                    name=f"Before restoring {selected.name}"[:80], created_at=timestamp, snapshot=current,
+                ))
+                for key in VERSION_FIELDS:
+                    setattr(proposal, key, restored[key])
+                for section in proposal.sections:
+                    section.body = restored["sections"][section.section_key]
+                proposal.revision += 1
+                proposal.updated_at = timestamp
+            return {**self.snapshot(proposal), "id": proposal_id, "revision": proposal.revision,
+                    "updated_at": proposal.updated_at}
 
     def record_exchange(self, proposal_id: int, revision: int, message: str, reply: str) -> list[dict]:
         timestamp = utc_now()

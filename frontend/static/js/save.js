@@ -48,9 +48,13 @@ export class DraftSave {
     }
   }
 
-  async withSavedDraft(chat) {
-    await this.flush();
-    const outgoing = Promise.resolve().then(() => chat(this.revision));
+  async withSavedDraft(operation) {
+    for (;;) {
+      await this.flush();
+      if (!this.chatInFlight) break;
+      await this.chatInFlight.catch(() => {});
+    }
+    const outgoing = Promise.resolve().then(() => operation(this.revision));
     this.chatInFlight = outgoing;
     try {
       return await outgoing;

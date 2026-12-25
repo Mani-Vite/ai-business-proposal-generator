@@ -40,9 +40,10 @@ Keep FastAPI running and open [ProposalAI](http://127.0.0.1:8000). The frontend 
 1. Enter a project brief or select an example, then click **Generate**.
 2. In the workspace, drag either divider to resize the panes. Use **Reset View** to restore the defaults. Use **Grid** to see the document pages together, then select a page to open it in **Single** view.
 3. Click any paragraph, heading, or table cell in the document and type directly. Edits are saved automatically. If the same part of the draft changed elsewhere, use **Review changes** to choose which version to keep. Tap a phase in the implementation timeline to change its name or weeks. Use **Add phase** to extend the schedule. Leave the end week blank for a one-week phase.
-4. Ask the AI to refine a section or choose a suggested follow-up. Use **Preview in document** to see highlights in the center pane. Choose **Apply** or **Discard**. Use **Undo** and **Redo** beside the document view switch for edits made in the current session, including applied suggestions.
+4. Ask the AI to refine a section or choose a suggested follow-up. Highlight text, headings, or bullet items within one section and choose **Refine with AI** to revise only that passage. Use **Preview in document** to see highlights in the center pane. Choose **Apply** or **Discard**. Use **Undo** and **Redo** beside the document view switch for edits made in the current session, including applied suggestions.
 5. Once the toolbar shows **Auto-saved**, use **Download & Export** and review any flagged details before downloading Word or PDF. Both formats include a cover page. PDF export is designed for English and identifies the field or section if it encounters unsupported characters.
-6. Return to Home and open the draft from **Recent drafts** to review saved edits and conversation history.
+6. Open **Versions** in the document controls to name a snapshot or preview and restore one. Restoring also saves the current draft as a backup.
+7. Return to Home and open the draft from **Recent drafts** to review saved edits and conversation history.
 
 To check the guardrail, ask the workspace chat “What is the tallest mountain in the world?” The assistant should introduce itself as the Business Proposal Generator AI and suggest proposal-related requests. The draft and saved history should stay the same.
 

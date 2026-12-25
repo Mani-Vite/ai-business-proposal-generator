@@ -8,7 +8,7 @@ from google.genai import errors, types
 from httpx import RequestError, TimeoutException
 from pydantic import BaseModel, ValidationError
 
-from ..schemas import ChatReply, ChatRequest, GeneratedProposal, Metadata, Sections, SECTION_HEADINGS
+from ..schemas import ChatReply, ChatRequest, GeneratedProposal, Metadata, Sections, SelectedChatReply, SECTION_HEADINGS
 from .presentation import without_emoji
 from .guardrails import OFF_TOPIC, PRIVATE_REQUEST, PolicyDecision, Refused, RequestBudget
 from .prompts import INPUT_POLICY, OUTPUT_REVIEW, PROPOSAL_CHAT, PROPOSAL_GENERATION
@@ -30,7 +30,7 @@ EDIT_REQUEST = re.compile(
 )
 SELECTED_SECTION_EDIT = re.compile(
     r"(?:shorten|expand|revise|rewrite|summarize|simplify)(?: (?:it|this|the text))?"
-    r"|make (?:it|this) (?:shorter|clearer|more detailed|more professional|more concise)",
+    r"|make (?:it|this) (?:shorter|clearer|more detailed|more professional|more concise|more specific)",
     re.IGNORECASE,
 )
 SECTION_WORDS = {
@@ -201,6 +201,7 @@ class ProposalAI:
             {
                 "request": request.message,
                 "selected_section": request.active_section,
+                "selected_fragments": [part.text for part in request.selected_parts] or None,
                 "proposal": {key: proposal[key] for key in ("title", *Metadata.model_fields)},
                 "sections": sections,
                 "recent_messages": [
@@ -208,11 +209,11 @@ class ProposalAI:
                     for row in proposal["chat_messages"][-10:]
                 ],
             },
-            ChatReply,
+            SelectedChatReply if request.selection else ChatReply,
         )
         if reply.kind == "refusal":
             raise Refused
-        if reply.kind == "suggestion":
+        if reply.kind == "suggestion" and not request.selection:
             original = sections[reply.section_key]
             try:
                 reply.proposed_text = preserve_table_columns(original, reply.proposed_text, request.message)
@@ -227,6 +228,13 @@ class ProposalAI:
 
     @staticmethod
     def sample_chat(request: ChatRequest, sections: dict) -> ChatReply:
+        if request.selection:
+            fragments = [part.text for part in request.selected_parts]
+            fragments[-1] = fragments[-1].rstrip(".!?") + ". Confirm the details with the client."
+            return ChatReply(
+                kind="suggestion", message="Sample revision of the selected text.",
+                section_key=request.active_section, proposed_text="\n".join(fragments),
+            )
         targets = [key for key, pattern in SECTION_WORDS.items() if re.search(pattern, request.message, re.I)]
         key = targets[0] if len(targets) == 1 else request.active_section if not targets else None
         if key is None:

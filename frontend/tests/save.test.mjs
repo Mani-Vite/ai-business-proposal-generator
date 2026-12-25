@@ -76,3 +76,22 @@ test("independent edits are rebased without asking to overwrite saved changes", 
   await save.flush();
   assert.deepEqual(writes[1], { revision: 2, sections: { plan: "My plan" } });
 });
+
+test("restoring a named version waits for chat and releases the restored revision for the next request", async () => {
+  let finishChat;
+  const hold = new Promise((resolve) => { finishChat = resolve; });
+  const save = new DraftSave(draft, async () => assert.fail("No autosave expected"), () => {});
+  const chat = save.withSavedDraft(() => hold);
+  let restored = false;
+  const restore = save.withSavedDraft((revision) => {
+    assert.equal(revision, 1);
+    restored = true;
+    return save.rebase({ ...draft, revision: 2, title: "Restored" }, {});
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(restored, false);
+  finishChat();
+  await chat;
+  assert.equal((await restore).title, "Restored");
+  assert.equal(await save.withSavedDraft((revision) => revision), 2);
+});

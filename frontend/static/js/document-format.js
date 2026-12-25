@@ -55,6 +55,7 @@ export function renderSection(node, value) {
         node.append(list);
       }
       const item = document.createElement("li");
+      item.dataset.sourceLine = index;
       appendInline(item, line.slice(2));
       list.append(item);
       continue;
@@ -85,6 +86,7 @@ export function renderSection(node, value) {
     }
     const heading = /^(?:## +|(?=Phase +[0-9]+:))/i.exec(line);
     const block = document.createElement(heading ? "h3" : "p");
+    block.dataset.sourceLine = index;
     appendInline(block, heading ? line.slice(heading[0].length) : line);
     node.append(block);
   }

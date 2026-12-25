@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block html_attributes %} class="workspace-page"{% endblock %}
 {% block title %}Proposal workspace · ProposalAI{% endblock %}
 {% block scripts %}
 <script type="module" src="{{ url_for('static', path='js/workspace.js') }}"></script>
@@ -52,6 +53,13 @@
         </div>
         <div class="chat-controls">
           <div id="quick-actions" class="quick-actions" aria-label="Suggested follow-ups"></div>
+          <div id="refine-context" class="refine-context" hidden>
+            <div class="refine-context-heading">
+              <strong id="refine-context-label">Selected text</strong>
+              <button class="button button-secondary button-small" id="clear-refine-selection" type="button">Clear</button>
+            </div>
+            <blockquote id="refine-excerpt" aria-labelledby="refine-context-label" tabindex="0"></blockquote>
+          </div>
           <form id="chat-form" class="chat-composer" novalidate>
             <label class="sr-only" for="chat-input">Ask for changes</label>
             <textarea id="chat-input" rows="2" maxlength="2000" placeholder="Ask for changes…" required disabled></textarea>
@@ -76,6 +84,9 @@
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5m5 5H10a5 5 0 0 0 0 10h3"/></svg>
             </button>
           </div>
+          <button id="open-versions" class="document-action" type="button" disabled>Versions</button>
+          <button id="refine-selection" class="button button-primary button-small" type="button" hidden>Refine with AI</button>
+          <p id="refine-selection-hint" role="status" hidden>Select up to 2,000 characters in one section, outside tables and timeline headings.</p>
           <span class="sr-only" id="edit-history-status" role="status"></span>
         </div>
         <div id="proposal-grid" class="page-grid" aria-label="Proposal pages" hidden>
@@ -160,6 +171,29 @@
     </div>
   </div>
 </div>
+<dialog id="versions-dialog" class="timeline-editor versions-dialog" aria-labelledby="versions-title">
+  <header class="section-header">
+    <h2 id="versions-title">Named versions</h2>
+    <button type="button" id="close-versions" class="button button-secondary button-small">Close</button>
+  </header>
+  <p id="version-notice" role="status" hidden></p>
+  <div id="version-list-view">
+    <form id="save-version-form">
+      <label>Version name<input name="version_name" maxlength="80" placeholder="Before client feedback" required></label>
+      <button class="button button-primary" type="submit">Save version</button>
+    </form>
+    <ul id="version-list"></ul>
+  </div>
+  <div id="version-preview" hidden>
+    <button type="button" id="back-to-versions" class="button button-secondary button-small">Back to versions</button>
+    <h3 id="version-preview-title"></h3>
+    <div id="version-content"></div>
+    <footer>
+      <p>Your current draft will be saved before restoring this version.</p>
+      <button type="button" id="restore-version" class="button button-primary">Restore version</button>
+    </footer>
+  </div>
+</dialog>
 <dialog id="export-review" class="timeline-editor export-review" aria-labelledby="export-review-title">
   <h2 id="export-review-title">Review before export</h2>
   <p id="export-review-summary"></p>

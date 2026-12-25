@@ -8,7 +8,25 @@ export function connectChat({ url, draftSave, getActive, getSections, applySugge
   const input = document.querySelector("#chat-input");
   const send = document.querySelector("#chat-send");
   const quickActions = document.querySelector("#quick-actions");
+  const context = document.querySelector("#refine-context");
+  const excerpt = document.querySelector("#refine-excerpt");
+  const contextLabel = document.querySelector("#refine-context-label");
+  let selected = null;
   let busy = false;
+
+  function selectPassage(passage) {
+    selected = passage;
+    context.hidden = !passage;
+    contextLabel.textContent = passage ? `Selected text · ${headings[passage.key]}` : "Selected text";
+    excerpt.textContent = passage?.excerpt || "";
+    excerpt.scrollTop = 0;
+    input.placeholder = passage ? "How should this text change?" : "Ask for changes…";
+    renderActions();
+  }
+  document.querySelector("#clear-refine-selection").addEventListener("click", () => {
+    selectPassage(null);
+    input.focus({ preventScroll: true });
+  });
   let lastRequest = [...history].reverse().find(({ role }) => role === "user")?.content || "";
   let followUps = [];
   let followUpSection = null;
@@ -18,6 +36,8 @@ export function connectChat({ url, draftSave, getActive, getSections, applySugge
   }
 
   function renderActions() {
+    quickActions.hidden = Boolean(selected);
+    if (selected) return;
     const section = getActive();
     const actions = followUps.length && (followUpSection === section || followUps.some((action) => action.section_key === section))
       ? followUps : contextualActions(section, getSections()[section], lastRequest);
@@ -36,7 +56,7 @@ export function connectChat({ url, draftSave, getActive, getSections, applySugge
     }
   }
 
-  function append(role, content, tone = "") {
+  function append(role, content, tone = "", passage = null) {
     document.querySelector("#chat-intro")?.remove();
     const entry = document.createElement("div");
     entry.className = ["message", role, tone].filter(Boolean).join(" ");
@@ -45,6 +65,16 @@ export function connectChat({ url, draftSave, getActive, getSections, applySugge
     const body = document.createElement("p");
     body.textContent = content;
     entry.append(name, body);
+    if (passage) {
+      const quote = document.createElement("blockquote");
+      quote.className = "chat-selection-quote";
+      const label = document.createElement("strong");
+      label.textContent = "Selected text";
+      const text = document.createElement("p");
+      text.textContent = passage.excerpt;
+      quote.append(label, text);
+      entry.append(quote);
+    }
     conversation.append(entry);
     conversation.scrollTop = conversation.scrollHeight;
     return entry;
@@ -116,24 +146,29 @@ export function connectChat({ url, draftSave, getActive, getSections, applySugge
     conversation.scrollTop = conversation.scrollHeight;
   }
 
-  async function ask(message, section, typed) {
+  async function ask(message, section, typed, passage = null) {
     if (busy || !message) return;
     busy = true;
     updateSend();
     quickActions.querySelectorAll("button").forEach((button) => { button.disabled = true; });
     let snapshot;
     if (typed) input.value = "";
-    const userEntry = append("user", message);
+    const userEntry = append("user", message, "", passage);
     const loading = append("assistant", "Reviewing your request…");
     try {
       const reply = await draftSave.withSavedDraft((revision) => {
         snapshot = getSections();
+        if (passage && snapshot[section] !== passage.original) {
+          throw new Error("The selected text changed. Select it again and retry.");
+        }
         return request(url + "/chat", {
           method: "POST",
-          data: { message, active_section: section, revision, current_sections: snapshot },
+          data: { message, active_section: section, revision, current_sections: snapshot,
+            ...(passage && { selection: passage.parts.length === 1 ? passage.parts[0] : { parts: passage.parts } }) },
         });
       });
       loading.remove();
+      if (selected === passage && passage) selectPassage(null);
       if (reply.kind !== "refusal") {
         lastRequest = message;
         followUps = reply.follow_ups || [];
@@ -159,7 +194,7 @@ export function connectChat({ url, draftSave, getActive, getSections, applySugge
         failure.remove();
         userEntry.remove();
         const usesComposer = typed && input.value.trim() === message;
-        ask(message, section, usesComposer);
+        ask(message, section, usesComposer, passage);
       });
       failure.append(retry);
       conversation.scrollTop = conversation.scrollHeight;
@@ -177,8 +212,12 @@ export function connectChat({ url, draftSave, getActive, getSections, applySugge
   input.addEventListener("keydown", submitOnEnter);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    ask(input.value.trim(), getActive(), true);
+    ask(input.value.trim(), selected?.key ?? getActive(), true, selected);
   });
   document.addEventListener("proposal:section-changed", renderActions);
   renderActions();
+  return (passage) => {
+    selectPassage(passage);
+    input.focus({ preventScroll: true });
+  };
 }

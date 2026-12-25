@@ -12,7 +12,7 @@ from fastapi.templating import Jinja2Templates
 from .ai.guardrails import RateLimited
 from .ai.service import ProposalAI, ProviderUnavailable
 from .api.proposals import router
-from .db import Database, MissingProposal, StaleRevision
+from .db import Database, MissingProposal, MissingVersion, StaleRevision
 from .schemas import SECTION_HEADINGS, SECTION_SHORT_HEADINGS
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -63,6 +63,10 @@ def create_app(database_path: Path | None = None, ai: ProposalAI | None = None) 
     @app.exception_handler(MissingProposal)
     async def missing(request: Request, exc: MissingProposal):
         return JSONResponse({"detail": "Proposal not found."}, status_code=404)
+
+    @app.exception_handler(MissingVersion)
+    async def missing_version(request: Request, exc: MissingVersion):
+        return JSONResponse({"detail": "Version not found."}, status_code=404)
 
     @app.exception_handler(StaleRevision)
     async def stale(request: Request, exc: StaleRevision):

@@ -2,6 +2,8 @@ import { request } from "./api.js";
 import { connectChat } from "./chat.js";
 import { DraftSave } from "./save.js";
 import { EditHistory } from "./edit-history.js";
+import { connectSelectedText } from "./selected-text.js";
+import { connectVersions } from "./versions.js";
 import { connectSaveConflict } from "./save-conflict.js";
 import { connectTimelineEditor, renderPhaseDiagram } from "./diagram.js";
 import { reviewDraft } from "./export-review.js";
@@ -421,7 +423,7 @@ async function loadWorkspace() {
     setSection("plan", value);
     save.flush().catch(() => {});
   });
-  connectChat({
+  const refinePassage = connectChat({
     url, draftSave: save, headings, history: draft.chat_messages,
     getActive: () => active,
     getSections: () => ({ ...bodies }),
@@ -433,22 +435,31 @@ async function loadWorkspace() {
       heading.focus({ preventScroll: true });
     },
   });
+  connectSelectedText(editors, () => bodies, (passage) => {
+    selectSection(passage.key);
+    selectPane("assistant");
+    refinePassage(passage);
+  });
+
+  function applyDraft(merged) {
+    history.clear();
+    updateHistoryButtons();
+    for (const [key, inputs] of Object.entries(fields)) {
+      fieldValues[key] = merged[key];
+      for (const input of inputs) input.value = merged[key] ?? "";
+    }
+    reflowTitle();
+    for (const [key, value] of Object.entries(merged.sections)) updateEditor(key, value);
+  }
+
   connectSaveConflict({
     save,
     labels: { title: "Proposal title", client_name: "Client", ...headings },
     button: retry,
     loadLatest: () => request(url),
-    applyDraft: (merged) => {
-      history.clear();
-      updateHistoryButtons();
-      for (const [key, inputs] of Object.entries(fields)) {
-        fieldValues[key] = merged[key];
-        for (const input of inputs) input.value = merged[key] ?? "";
-      }
-      reflowTitle();
-      for (const [key, value] of Object.entries(merged.sections)) updateEditor(key, value);
-    },
+    applyDraft,
   });
+  connectVersions({ url, save, headings, applyDraft });
   connectExport(save);
 }
 

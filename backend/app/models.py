@@ -1,4 +1,4 @@
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, func
+from sqlalchemy import CheckConstraint, ForeignKey, Index, JSON, Text, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from .schemas import SECTION_HEADINGS
@@ -70,3 +70,16 @@ class ChatMessage(Base):
         CheckConstraint(func.length(func.trim(content)) > 0),
         Index("chat_messages_history", proposal_id, created_at, id),
     )
+
+
+class ProposalVersion(Base):
+    __tablename__ = "proposal_versions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    proposal_id: Mapped[int] = mapped_column(ForeignKey("proposals.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(Text)
+    source_revision: Mapped[int]
+    created_at: Mapped[str] = mapped_column(Text)
+    snapshot: Mapped[dict] = mapped_column(JSON)
+
+    __table_args__ = (Index("proposal_versions_history", proposal_id, created_at.desc(), id.desc()),)

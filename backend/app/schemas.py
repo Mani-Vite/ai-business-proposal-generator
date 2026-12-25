@@ -87,11 +87,49 @@ class SaveRequest(Metadata):
         return self
 
 
+class SelectedPassage(Contract):
+    offset: Annotated[int, Field(ge=0, le=8000)]
+    text: Annotated[str, StringConstraints(min_length=1, max_length=2000), AfterValidator(plain_text)]
+
+
+class SelectedPassages(Contract):
+    parts: list[SelectedPassage] = Field(min_length=2, max_length=30)
+
+
+class VersionRequest(Contract):
+    revision: Revision
+
+
+class CreateVersionRequest(VersionRequest):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80), AfterValidator(plain_text)]
+
+
 class ChatRequest(Contract):
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000), AfterValidator(plain_text)]
     revision: Revision
     active_section: SectionKey | None = None
     current_sections: dict[SectionKey, Body] = Field(default_factory=dict)
+    selection: SelectedPassage | SelectedPassages | None = None
+
+    @property
+    def selected_parts(self) -> list[SelectedPassage]:
+        if isinstance(self.selection, SelectedPassages):
+            return self.selection.parts
+        return [self.selection] if self.selection else []
+
+    @model_validator(mode="after")
+    def require_selection_target(self):
+        parts = self.selected_parts
+        if not parts:
+            return self
+        if not self.active_section or sum(len(part.text) for part in parts) > 2000:
+            raise ValueError("Select up to 2,000 characters in one proposal section")
+        end = 0
+        for part in parts:
+            if part.offset < end or not part.text.strip() or len(part.text.splitlines()) != 1:
+                raise ValueError("The selected text ranges must be ordered and cannot overlap")
+            end = part.offset + len(part.text)
+        return self
 
 
 class FollowUp(Contract):
@@ -123,3 +161,7 @@ class ChatReply(Contract):
             self.section_key = None
             self.proposed_text = None
         return self
+
+
+class SelectedChatReply(ChatReply):
+    proposed_text: Body | None = Field(description="One plain-text replacement per selected fragment, separated by line breaks, or null.")
