@@ -9,8 +9,16 @@ from ..proposal_tables import table_lines
 from ..schemas import Contract, GeneratedProposal, Metadata, Sections, Title, plain_text
 from .presentation import clean_generated_text
 
-Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=90), AfterValidator(plain_text)]
-Prose = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1800), AfterValidator(plain_text)]
+Label = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=90),
+    AfterValidator(plain_text),
+]
+Prose = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=1800),
+    AfterValidator(plain_text),
+]
 Week = Annotated[int, Field(ge=1, le=104)]
 
 
@@ -18,12 +26,16 @@ PAYMENT_TERMS = re.compile(
     r"\b(?:payment (?:schedule|terms|milestones)|invoicing (?:terms|schedule)|installments?|deposit|retainer)\b",
     re.IGNORECASE,
 )
-ASK_FOR_TERMS = re.compile(r"\b(?:add|draft|include|outline|propose|provide|show|suggest)\b", re.IGNORECASE)
+ASK_FOR_TERMS = re.compile(
+    r"\b(?:add|draft|include|outline|propose|provide|show|suggest)\b", re.IGNORECASE
+)
 UNAGREED_TERMS = re.compile(
-    r"\b(?:no|without|not yet|not been|unconfirmed|unspecified|tbd|to be agreed)\b", re.IGNORECASE,
+    r"\b(?:no|without|not yet|not been|unconfirmed|unspecified|tbd|to be agreed)\b",
+    re.IGNORECASE,
 )
 SPECIFIED_TERMS = re.compile(
-    r"(?:\d+(?:[.,]\d+)?\s*%|[$€£]\s*\d+|\b(?:due|invoiced|payable)\b)", re.IGNORECASE,
+    r"(?:\d+(?:[.,]\d+)?\s*%|[$€£]\s*\d+|\b(?:due|invoiced|payable)\b)",
+    re.IGNORECASE,
 )
 
 
@@ -31,7 +43,9 @@ def include_payment_schedule(brief: str) -> bool:
     for sentence in re.split(r"[.!?;\n]+", brief):
         if UNAGREED_TERMS.search(sentence):
             continue
-        if PAYMENT_TERMS.search(sentence) and (ASK_FOR_TERMS.search(sentence) or SPECIFIED_TERMS.search(sentence)):
+        if PAYMENT_TERMS.search(sentence) and (
+            ASK_FOR_TERMS.search(sentence) or SPECIFIED_TERMS.search(sentence)
+        ):
             return True
     return False
 
@@ -72,7 +86,9 @@ class DeliveryPhase(Contract):
 
     @model_validator(mode="after")
     def check_week_range(self):
-        if self.end_week is not None and (self.start_week is None or self.end_week < self.start_week):
+        if self.end_week is not None and (
+            self.start_week is None or self.end_week < self.start_week
+        ):
             raise ValueError("Phase week range is invalid")
         return self
 
@@ -143,15 +159,22 @@ class DetailedProposal(Contract):
         # Gemini can reject large constrained schemas. Keep the shape on the wire and enforce
         # text lengths, row counts, and numeric bounds with Pydantic after decoding.
         def shape_only(schema: dict) -> dict:
-            shape = {key: schema[key] for key in ("type", "required", "enum", "$ref") if key in schema}
+            shape = {
+                key: schema[key]
+                for key in ("type", "required", "enum", "$ref")
+                if key in schema
+            }
             for key in ("properties", "$defs"):
                 if key in schema:
-                    shape[key] = {name: shape_only(child) for name, child in schema[key].items()}
+                    shape[key] = {
+                        name: shape_only(child) for name, child in schema[key].items()
+                    }
             if "items" in schema:
                 shape["items"] = shape_only(schema["items"])
             if "anyOf" in schema:
                 shape["anyOf"] = [shape_only(child) for child in schema["anyOf"]]
             return shape
+
         return shape_only(cls.model_json_schema())
 
     def to_draft(self, *, show_payment_schedule: bool = False) -> GeneratedProposal:
@@ -161,25 +184,41 @@ class DetailedProposal(Contract):
         milestones = self.milestones
         commercial = milestones.commercial
         risks = self.risks
-        phase_names = [clean(phase.name).replace("[", "(").replace("]", ")") for phase in plan.phases]
+        phase_names = [
+            clean(phase.name).replace("[", "(").replace("]", ")")
+            for phase in plan.phases
+        ]
         is_diagram = (
             3 <= len(phase_names) <= 5
             and all(len(name) <= 32 for name in phase_names)
             and len({name.casefold() for name in phase_names}) == len(phase_names)
-            and (plan.sequence == "linear"
-                 or (plan.sequence == "parallel" and all(phase.start_week is not None for phase in plan.phases)))
+            and (
+                plan.sequence == "linear"
+                or (
+                    plan.sequence == "parallel"
+                    and all(phase.start_week is not None for phase in plan.phases)
+                )
+            )
         )
         phase_sections = []
-        for number, (phase, name) in enumerate(zip(plan.phases, phase_names, strict=True), 1):
+        for number, (phase, name) in enumerate(
+            zip(plan.phases, phase_names, strict=True), 1
+        ):
             if is_diagram:
                 phase_heading = f"Phase {number}: {name}"
                 if phase.start_week is not None:
                     first, last = phase.start_week, phase.end_week
-                    timing = f"Week {first}" if last is None or first == last else f"Weeks {first}-{last}"
+                    timing = (
+                        f"Week {first}"
+                        if last is None or first == last
+                        else f"Weeks {first}-{last}"
+                    )
                     phase_heading += f" [{timing}]"
             else:
                 phase_heading = f"## {name}"
-            phase_sections.append(f"{phase_heading}\n{clean(phase.activities)}\n\n**Exit gate:** {clean(phase.exit_gate)}")
+            phase_sections.append(
+                f"{phase_heading}\n{clean(phase.activities)}\n\n**Exit gate:** {clean(phase.exit_gate)}"
+            )
 
         payment = (
             compose(
@@ -199,20 +238,37 @@ class DetailedProposal(Contract):
                 scope=compose(
                     heading("Executive summary", clean(scope.executive_summary)),
                     heading("Client context", clean(scope.client_context)),
-                    heading("Goals and success measures", table(
-                        ["Measure", "Target or baseline", "Verification"],
-                        [[item.measure, item.target_or_baseline, item.verification] for item in scope.success_measures],
-                    )),
+                    heading(
+                        "Goals and success measures",
+                        table(
+                            ["Measure", "Target or baseline", "Verification"],
+                            [
+                                [
+                                    item.measure,
+                                    item.target_or_baseline,
+                                    item.verification,
+                                ]
+                                for item in scope.success_measures
+                            ],
+                        ),
+                    ),
                     heading("In scope", bullets(scope.in_scope)),
                     heading("Out of scope", bullets(scope.out_of_scope)),
-                    heading("Client inputs and dependencies", bullets(scope.client_dependencies)),
+                    heading(
+                        "Client inputs and dependencies",
+                        bullets(scope.client_dependencies),
+                    ),
                 ),
                 solutions=compose(
                     heading("Recommended approach", clean(solutions.recommendation)),
                     heading("Solution components", bullets(solutions.components)),
-                    heading("How the solution works", table(
-                        ["Step", "Action and handoff"], [[item.name, item.detail] for item in solutions.workflow],
-                    )),
+                    heading(
+                        "How the solution works",
+                        table(
+                            ["Step", "Action and handoff"],
+                            [[item.name, item.detail] for item in solutions.workflow],
+                        ),
+                    ),
                     heading("Tradeoffs and decisions", bullets(solutions.tradeoffs)),
                 ),
                 plan=compose(
@@ -221,23 +277,73 @@ class DetailedProposal(Contract):
                     heading("Dependencies and handover", bullets(plan.dependencies)),
                 ),
                 milestones=compose(
-                    heading("Milestones and acceptance criteria", table(
-                        ["Timing", "Milestone", "Deliverables", "Acceptance criteria", "Approver"],
-                        [[item.timing, item.milestone, item.deliverables, item.acceptance_criteria, item.approver]
-                         for item in milestones.checkpoints],
-                    )),
-                    heading("Budget and cost breakdown", compose(clean(commercial.budget_summary), table(
-                        ["Workstream", "Included work", "Cost or basis"],
-                        [[item.workstream, item.included_work, item.amount_or_basis] for item in commercial.cost_breakdown],
-                    ))),
+                    heading(
+                        "Milestones and acceptance criteria",
+                        table(
+                            [
+                                "Timing",
+                                "Milestone",
+                                "Deliverables",
+                                "Acceptance criteria",
+                                "Approver",
+                            ],
+                            [
+                                [
+                                    item.timing,
+                                    item.milestone,
+                                    item.deliverables,
+                                    item.acceptance_criteria,
+                                    item.approver,
+                                ]
+                                for item in milestones.checkpoints
+                            ],
+                        ),
+                    ),
+                    heading(
+                        "Budget and cost breakdown",
+                        compose(
+                            clean(commercial.budget_summary),
+                            table(
+                                ["Workstream", "Included work", "Cost or basis"],
+                                [
+                                    [
+                                        item.workstream,
+                                        item.included_work,
+                                        item.amount_or_basis,
+                                    ]
+                                    for item in commercial.cost_breakdown
+                                ],
+                            ),
+                        ),
+                    ),
                     heading("Payment schedule", payment),
-                    heading("Commercial assumptions", clean(commercial.exclusions_and_terms)),
+                    heading(
+                        "Commercial assumptions", clean(commercial.exclusions_and_terms)
+                    ),
                 ),
                 risks=compose(
-                    heading("Risk register", table(
-                        ["Risk", "Early signal", "Impact", "Mitigation or contingency", "Owner"],
-                        [[item.risk, item.early_signal, item.impact, item.response, item.owner] for item in risks.risks],
-                    )),
+                    heading(
+                        "Risk register",
+                        table(
+                            [
+                                "Risk",
+                                "Early signal",
+                                "Impact",
+                                "Mitigation or contingency",
+                                "Owner",
+                            ],
+                            [
+                                [
+                                    item.risk,
+                                    item.early_signal,
+                                    item.impact,
+                                    item.response,
+                                    item.owner,
+                                ]
+                                for item in risks.risks
+                            ],
+                        ),
+                    ),
                     heading("Next steps", bullets(risks.next_steps)),
                     heading("Proposal acceptance", clean(risks.acceptance)),
                 ),
@@ -258,8 +364,12 @@ def heading(label: str, content: str) -> str:
 
 
 def bullets(items: list[Item]) -> str:
-    return "\n".join(f"- **{clean(item.name)}:** {clean(item.detail)}" for item in items)
+    return "\n".join(
+        f"- **{clean(item.name)}:** {clean(item.detail)}" for item in items
+    )
 
 
 def table(headers: list[str], rows: list[list[str]]) -> str:
-    return "\n".join(table_lines([headers, *[[clean(cell) for cell in row] for row in rows]]))
+    return "\n".join(
+        table_lines([headers, *[[clean(cell) for cell in row] for row in rows]])
+    )

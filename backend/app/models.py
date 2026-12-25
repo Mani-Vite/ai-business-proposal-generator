@@ -1,4 +1,4 @@
-from sqlalchemy import CheckConstraint, ForeignKey, Index, JSON, Text, func
+from sqlalchemy import JSON, CheckConstraint, ForeignKey, Index, Text, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from .schemas import SECTION_HEADINGS
@@ -25,7 +25,9 @@ class Proposal(Base):
     updated_at: Mapped[str] = mapped_column(Text)
 
     sections: Mapped[list["ProposalSection"]] = relationship(
-        back_populates="proposal", cascade="all, delete-orphan", passive_deletes=True,
+        back_populates="proposal",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
     )
     chat_messages: Mapped[list["ChatMessage"]] = relationship(
         back_populates="proposal",
@@ -45,7 +47,9 @@ class Proposal(Base):
 class ProposalSection(Base):
     __tablename__ = "proposal_sections"
 
-    proposal_id: Mapped[int] = mapped_column(ForeignKey("proposals.id", ondelete="CASCADE"), primary_key=True)
+    proposal_id: Mapped[int] = mapped_column(
+        ForeignKey("proposals.id", ondelete="CASCADE"), primary_key=True
+    )
     section_key: Mapped[str] = mapped_column(Text, primary_key=True)
     body: Mapped[str] = mapped_column(Text)
 
@@ -58,7 +62,9 @@ class ChatMessage(Base):
     __tablename__ = "chat_messages"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    proposal_id: Mapped[int] = mapped_column(ForeignKey("proposals.id", ondelete="CASCADE"))
+    proposal_id: Mapped[int] = mapped_column(
+        ForeignKey("proposals.id", ondelete="CASCADE")
+    )
     role: Mapped[str] = mapped_column(Text)
     content: Mapped[str] = mapped_column(Text)
     created_at: Mapped[str] = mapped_column(Text)
@@ -76,10 +82,14 @@ class ProposalVersion(Base):
     __tablename__ = "proposal_versions"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    proposal_id: Mapped[int] = mapped_column(ForeignKey("proposals.id", ondelete="CASCADE"))
+    proposal_id: Mapped[int] = mapped_column(
+        ForeignKey("proposals.id", ondelete="CASCADE")
+    )
     name: Mapped[str] = mapped_column(Text)
     source_revision: Mapped[int]
     created_at: Mapped[str] = mapped_column(Text)
     snapshot: Mapped[dict] = mapped_column(JSON)
 
-    __table_args__ = (Index("proposal_versions_history", proposal_id, created_at.desc(), id.desc()),)
+    __table_args__ = (
+        Index("proposal_versions_history", proposal_id, created_at.desc(), id.desc()),
+    )

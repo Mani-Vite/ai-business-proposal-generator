@@ -2,11 +2,21 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import URL, create_engine, event, insert, inspect, literal, select, union_all, update
+from sqlalchemy import (
+    URL,
+    create_engine,
+    event,
+    insert,
+    inspect,
+    literal,
+    select,
+    union_all,
+    update,
+)
 from sqlalchemy.orm import Session, selectinload, sessionmaker
 
 from .models import Base, ChatMessage, Proposal, ProposalSection, ProposalVersion
-from .schemas import GeneratedProposal, Metadata, SaveRequest, SECTION_HEADINGS
+from .schemas import SECTION_HEADINGS, GeneratedProposal, Metadata, SaveRequest
 
 
 class MissingProposal(Exception):
@@ -29,7 +39,10 @@ def utc_now() -> str:
 
 
 def column_values(record: Base) -> dict:
-    return {column.key: getattr(record, column.key) for column in inspect(record).mapper.column_attrs}
+    return {
+        column.key: getattr(record, column.key)
+        for column in inspect(record).mapper.column_attrs
+    }
 
 
 def configure_sqlite(connection, _record):
@@ -75,10 +88,18 @@ class Database:
         self.engine.dispose()
 
     def recent(self, limit: int | None) -> list[dict]:
-        query = select(
-            Proposal.id, Proposal.title, Proposal.client_name,
-            Proposal.budget, Proposal.timeline, Proposal.updated_at,
-        ).order_by(Proposal.updated_at.desc(), Proposal.id.desc()).limit(limit)
+        query = (
+            select(
+                Proposal.id,
+                Proposal.title,
+                Proposal.client_name,
+                Proposal.budget,
+                Proposal.timeline,
+                Proposal.updated_at,
+            )
+            .order_by(Proposal.updated_at.desc(), Proposal.id.desc())
+            .limit(limit)
+        )
         with self.sessions.begin() as session:
             return [dict(row) for row in session.execute(query).mappings()]
 
@@ -90,7 +111,10 @@ class Database:
             **proposal.metadata.model_dump(),
             created_at=timestamp,
             updated_at=timestamp,
-            sections=[ProposalSection(section_key=key, body=body) for key, body in proposal.sections],
+            sections=[
+                ProposalSection(section_key=key, body=body)
+                for key, body in proposal.sections
+            ],
         )
         with self.sessions.begin() as session:
             session.add(record)
@@ -99,11 +123,16 @@ class Database:
 
     @staticmethod
     def raise_write_conflict(session: Session, proposal_id: int):
-        if session.scalar(select(Proposal.id).where(Proposal.id == proposal_id)) is None:
+        if (
+            session.scalar(select(Proposal.id).where(Proposal.id == proposal_id))
+            is None
+        ):
             raise MissingProposal
         raise StaleRevision
 
-    def read(self, proposal_id: int, revision: int | None = None, *, history: bool = False) -> dict:
+    def read(
+        self, proposal_id: int, revision: int | None = None, *, history: bool = False
+    ) -> dict:
         eager_load = [selectinload(Proposal.sections)]
         if history:
             eager_load.append(selectinload(Proposal.chat_messages))
@@ -114,10 +143,14 @@ class Database:
             if revision is not None and record.revision != revision:
                 raise StaleRevision
             proposal = column_values(record)
-            sections = {section.section_key: section.body for section in record.sections}
+            sections = {
+                section.section_key: section.body for section in record.sections
+            }
             proposal["sections"] = {key: sections[key] for key in SECTION_HEADINGS}
             if history:
-                proposal["chat_messages"] = [column_values(row) for row in record.chat_messages]
+                proposal["chat_messages"] = [
+                    column_values(row) for row in record.chat_messages
+                ]
             return proposal
 
     def save(self, proposal_id: int, request: SaveRequest) -> dict:
@@ -140,13 +173,22 @@ class Database:
                 if section is None:
                     raise MissingProposal
                 section.body = body
-            return {"id": proposal_id, "revision": new_revision, "updated_at": timestamp}
+            return {
+                "id": proposal_id,
+                "revision": new_revision,
+                "updated_at": timestamp,
+            }
 
     @staticmethod
-    def version_record(session: Session, proposal_id: int, version_id: int) -> ProposalVersion:
-        version = session.scalar(select(ProposalVersion).where(
-            ProposalVersion.proposal_id == proposal_id, ProposalVersion.id == version_id,
-        ))
+    def version_record(
+        session: Session, proposal_id: int, version_id: int
+    ) -> ProposalVersion:
+        version = session.scalar(
+            select(ProposalVersion).where(
+                ProposalVersion.proposal_id == proposal_id,
+                ProposalVersion.id == version_id,
+            )
+        )
         if version is None:
             raise MissingVersion
         return version
@@ -155,15 +197,23 @@ class Database:
     def snapshot(proposal: Proposal) -> dict:
         return {
             **{key: getattr(proposal, key) for key in VERSION_FIELDS},
-            "sections": {section.section_key: section.body for section in proposal.sections},
+            "sections": {
+                section.section_key: section.body for section in proposal.sections
+            },
         }
 
     @staticmethod
     def lock_revision(session: Session, proposal_id: int, revision: int) -> Proposal:
         # Acquire SQLite's write lock before reading the snapshot and its sections.
-        row = session.scalar(update(Proposal).where(
-            Proposal.id == proposal_id, Proposal.revision == revision,
-        ).values(revision=Proposal.revision).returning(Proposal))
+        row = session.scalar(
+            update(Proposal)
+            .where(
+                Proposal.id == proposal_id,
+                Proposal.revision == revision,
+            )
+            .values(revision=Proposal.revision)
+            .returning(Proposal)
+        )
         if row is None:
             Database.raise_write_conflict(session, proposal_id)
         return row
@@ -172,10 +222,18 @@ class Database:
         with self.sessions.begin() as session:
             if session.get(Proposal, proposal_id) is None:
                 raise MissingProposal
-            query = select(
-                ProposalVersion.id, ProposalVersion.name, ProposalVersion.source_revision, ProposalVersion.created_at,
-            ).where(ProposalVersion.proposal_id == proposal_id).order_by(
-                ProposalVersion.created_at.desc(), ProposalVersion.id.desc(),
+            query = (
+                select(
+                    ProposalVersion.id,
+                    ProposalVersion.name,
+                    ProposalVersion.source_revision,
+                    ProposalVersion.created_at,
+                )
+                .where(ProposalVersion.proposal_id == proposal_id)
+                .order_by(
+                    ProposalVersion.created_at.desc(),
+                    ProposalVersion.id.desc(),
+                )
             )
             return [dict(row) for row in session.execute(query).mappings()]
 
@@ -187,13 +245,20 @@ class Database:
         with self.sessions.begin() as session:
             proposal = self.lock_revision(session, proposal_id, revision)
             version = ProposalVersion(
-                proposal_id=proposal_id, source_revision=revision, name=name,
-                created_at=utc_now(), snapshot=self.snapshot(proposal),
+                proposal_id=proposal_id,
+                source_revision=revision,
+                name=name,
+                created_at=utc_now(),
+                snapshot=self.snapshot(proposal),
             )
             session.add(version)
             session.flush()
-            return {"id": version.id, "name": version.name, "created_at": version.created_at,
-                    "source_revision": revision}
+            return {
+                "id": version.id,
+                "name": version.name,
+                "created_at": version.created_at,
+                "source_revision": revision,
+            }
 
     def restore_version(self, proposal_id: int, version_id: int, revision: int) -> dict:
         with self.sessions.begin() as session:
@@ -203,33 +268,53 @@ class Database:
             restored = selected.snapshot
             if current != restored:
                 timestamp = utc_now()
-                session.add(ProposalVersion(
-                    proposal_id=proposal_id, source_revision=revision,
-                    name=f"Before restoring {selected.name}"[:80], created_at=timestamp, snapshot=current,
-                ))
+                session.add(
+                    ProposalVersion(
+                        proposal_id=proposal_id,
+                        source_revision=revision,
+                        name=f"Before restoring {selected.name}"[:80],
+                        created_at=timestamp,
+                        snapshot=current,
+                    )
+                )
                 for key in VERSION_FIELDS:
                     setattr(proposal, key, restored[key])
                 for section in proposal.sections:
                     section.body = restored["sections"][section.section_key]
                 proposal.revision += 1
                 proposal.updated_at = timestamp
-            return {**self.snapshot(proposal), "id": proposal_id, "revision": proposal.revision,
-                    "updated_at": proposal.updated_at}
+            return {
+                **self.snapshot(proposal),
+                "id": proposal_id,
+                "revision": proposal.revision,
+                "updated_at": proposal.updated_at,
+            }
 
-    def record_exchange(self, proposal_id: int, revision: int, message: str, reply: str) -> list[dict]:
+    def record_exchange(
+        self, proposal_id: int, revision: int, message: str, reply: str
+    ) -> list[dict]:
         timestamp = utc_now()
         # Insert both messages only if the revision still matches, without modifying the proposal.
         rows = union_all(
-            select(Proposal.id, literal("user"), literal(message), literal(timestamp))
-            .where(Proposal.id == proposal_id, Proposal.revision == revision),
-            select(Proposal.id, literal("assistant"), literal(reply), literal(timestamp))
-            .where(Proposal.id == proposal_id, Proposal.revision == revision),
+            select(
+                Proposal.id, literal("user"), literal(message), literal(timestamp)
+            ).where(Proposal.id == proposal_id, Proposal.revision == revision),
+            select(
+                Proposal.id, literal("assistant"), literal(reply), literal(timestamp)
+            ).where(Proposal.id == proposal_id, Proposal.revision == revision),
         )
-        query = insert(ChatMessage).from_select(
-            ["proposal_id", "role", "content", "created_at"], rows,
-        ).returning(ChatMessage)
+        query = (
+            insert(ChatMessage)
+            .from_select(
+                ["proposal_id", "role", "content", "created_at"],
+                rows,
+            )
+            .returning(ChatMessage)
+        )
         with self.sessions.begin() as session:
             messages = session.scalars(query).all()
             if not messages:
                 self.raise_write_conflict(session, proposal_id)
-            return [column_values(row) for row in sorted(messages, key=lambda row: row.id)]
+            return [
+                column_values(row) for row in sorted(messages, key=lambda row: row.id)
+            ]

@@ -1,15 +1,14 @@
+import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Barrier
-import unittest
-
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 
 from app.db import Database, MissingProposal, StaleRevision
 from app.models import ChatMessage, Proposal, ProposalSection
 from app.schemas import GeneratedProposal, Metadata, SaveRequest, Sections
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 
 class DatabaseTests(unittest.TestCase):
@@ -23,8 +22,13 @@ class DatabaseTests(unittest.TestCase):
             GeneratedProposal(
                 title="Bakery website",
                 metadata=Metadata(),
-                sections=Sections(scope="Scope.", solutions="Solutions.", plan="Plan.",
-                                  milestones="Milestones.", risks="Risks."),
+                sections=Sections(
+                    scope="Scope.",
+                    solutions="Solutions.",
+                    plan="Plan.",
+                    milestones="Milestones.",
+                    risks="Risks.",
+                ),
             ),
         )["id"]
 
@@ -34,7 +38,9 @@ class DatabaseTests(unittest.TestCase):
         def save(body):
             start.wait(timeout=3)
             try:
-                self.db.save(self.proposal_id, SaveRequest(revision=1, sections={"scope": body}))
+                self.db.save(
+                    self.proposal_id, SaveRequest(revision=1, sections={"scope": body})
+                )
             except StaleRevision:
                 return False
             return True
@@ -53,12 +59,18 @@ class DatabaseTests(unittest.TestCase):
             self.db.record_exchange(self.proposal_id, 1, "Question", "Answer")
         with self.assertRaises(MissingProposal):
             self.db.record_exchange(999, 1, "Question", "Answer")
-        self.assertEqual(self.db.read(self.proposal_id, history=True)["chat_messages"], [])
+        self.assertEqual(
+            self.db.read(self.proposal_id, history=True)["chat_messages"], []
+        )
 
     def test_sqlite_enforces_foreign_keys_checks_and_cascades(self):
         for section in (
             ProposalSection(proposal_id=999, section_key="scope", body="Orphan."),
-            ProposalSection(proposal_id=self.proposal_id, section_key="extra", body="Unknown section."),
+            ProposalSection(
+                proposal_id=self.proposal_id,
+                section_key="extra",
+                body="Unknown section.",
+            ),
         ):
             with self.assertRaises(IntegrityError), self.db.sessions.begin() as session:
                 session.add(section)

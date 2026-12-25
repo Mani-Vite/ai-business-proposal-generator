@@ -228,7 +228,7 @@ function connectExport(save) {
       format = button.dataset.format;
       const metadata = Object.fromEntries(metadataInputs.map((input) => [input.dataset.field, input.value]));
       const issues = reviewDraft({ ...metadata, sections: bodies });
-      summary.textContent = issues.length ? "Review these items before sharing the proposal." : "No issues found in the draft checks.";
+      summary.textContent = issues.length ? "Review these items before sharing the proposal." : "Confirm the proposal details before downloading.";
       list.replaceChildren();
       for (const { target, message } of issues) {
         const item = document.createElement("li");

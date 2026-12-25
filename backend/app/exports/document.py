@@ -29,9 +29,12 @@ class Phase:
     start: int | None
     end: int | None
 
+
 def metadata_cells(proposal: dict) -> list[tuple[str, str]]:
     fields = (("client_name", "Client"), ("budget", "Budget"), ("timeline", "Timeline"))
-    return [(label, proposal[key] or "TBD") for key, label in fields] + [("Status", "Draft")]
+    return [(label, proposal[key] or "TBD") for key, label in fields] + [
+        ("Status", "Draft")
+    ]
 
 
 COVER_VALUE_LIMIT = 120
@@ -45,7 +48,11 @@ def cover_cells(proposal: dict) -> list[tuple[str, str]]:
 
 
 def full_cover_details(proposal: dict) -> Iterator[tuple[str, str]]:
-    return ((label, value) for label, value in metadata_cells(proposal) if len(value) > COVER_VALUE_LIMIT)
+    return (
+        (label, value)
+        for label, value in metadata_cells(proposal)
+        if len(value) > COVER_VALUE_LIMIT
+    )
 
 
 def contents_links() -> Iterator[tuple[str, str]]:
@@ -67,12 +74,17 @@ def diagram_phases(lines: list[str]) -> list[Phase]:
             label = label.strip()
             start = int(first) if first else None
             end = int(last or first) if first else None
-            if (number.lstrip("0") != str(len(phases) + 1)
-                    or not 1 <= len(label) <= 32 or "[" in label
-                    or (start is not None and not start <= end <= 104)):
+            if (
+                number.lstrip("0") != str(len(phases) + 1)
+                or not 1 <= len(label) <= 32
+                or "[" in label
+                or (start is not None and not start <= end <= 104)
+            ):
                 return []
             phases.append(Phase(label, start, end))
-    if len(phases) >= 3 and len({phase.label.lower() for phase in phases}) == len(phases):
+    if len(phases) >= 3 and len({phase.label.lower() for phase in phases}) == len(
+        phases
+    ):
         return phases
     return []
 
@@ -91,7 +103,7 @@ def phase_labels(phases: list[Phase]) -> Iterator[tuple[str, str]]:
 def phase_rows(phases: list[Phase]) -> Iterator[list[tuple[str, str]]]:
     labels = list(phase_labels(phases))
     for start in range(0, len(labels), 5):
-        yield labels[start:start + 5]
+        yield labels[start : start + 5]
 
 
 def inline_runs(text: str) -> Iterator[tuple[str, bool]]:

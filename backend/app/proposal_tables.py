@@ -15,7 +15,9 @@ class ProposalTable:
 def table_cells(line: str) -> list[str]:
     if not (line.startswith("|") and line.endswith("|")):
         return []
-    return [part.strip().replace(r"\|", "|") for part in re.split(r"(?<!\\)\|", line[1:-1])]
+    return [
+        part.strip().replace(r"\|", "|") for part in re.split(r"(?<!\\)\|", line[1:-1])
+    ]
 
 
 def table_at(lines: list[str], index: int) -> ProposalTable | None:
@@ -23,7 +25,9 @@ def table_at(lines: list[str], index: int) -> ProposalTable | None:
     if not 2 <= len(headings) <= MAX_TABLE_COLUMNS or index + 2 >= len(lines):
         return None
     separator = table_cells(lines[index + 1].strip())
-    if len(separator) != len(headings) or not all(map(TABLE_SEPARATOR.fullmatch, separator)):
+    if len(separator) != len(headings) or not all(
+        map(TABLE_SEPARATOR.fullmatch, separator)
+    ):
         return None
 
     rows = [headings]
@@ -51,4 +55,7 @@ def proposal_tables(lines: list[str]) -> list[ProposalTable]:
 
 def table_lines(rows: list[list[str]]) -> list[str]:
     with_separator = [rows[0], ["---"] * len(rows[0]), *rows[1:]]
-    return ["| " + " | ".join(cell.replace("|", r"\|") for cell in row) + " |" for row in with_separator]
+    return [
+        "| " + " | ".join(cell.replace("|", r"\|") for cell in row) + " |"
+        for row in with_separator
+    ]

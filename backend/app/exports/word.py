@@ -18,11 +18,11 @@ from .document import (
     PANEL,
     PANEL_BORDER,
     content_blocks,
-    inline_runs,
     contents_links,
     cover_cells,
     diagram_phases,
     full_cover_details,
+    inline_runs,
     phase_rows,
     section_blocks,
 )
@@ -38,9 +38,9 @@ def set_font(font, *, color=INK, size=11, bold=False):
 def configure(document):
     section = document.sections[0]
     section.page_width, section.page_height = Inches(8.5), Inches(11)
-    section.left_margin = section.right_margin = Inches(.8)
-    section.top_margin = section.bottom_margin = Inches(.75)
-    section.footer_distance = Inches(.35)
+    section.left_margin = section.right_margin = Inches(0.8)
+    section.top_margin = section.bottom_margin = Inches(0.75)
+    section.footer_distance = Inches(0.35)
     section.different_first_page_header_footer = True
 
     for name, color, size, bold in (
@@ -51,7 +51,11 @@ def configure(document):
         ("List Bullet", INK, 11, False),
         ("Proposal Kicker", INDIGO, 11, True),
     ):
-        style = document.styles[name] if name in document.styles else document.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+        style = (
+            document.styles[name]
+            if name in document.styles
+            else document.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
+        )
         set_font(style.font, color=color, size=size, bold=bold)
         style.paragraph_format.space_before = Pt(0)
         style.paragraph_format.space_after = Pt(8)
@@ -74,7 +78,11 @@ def configure(document):
 def panel_table(document, weights, fill, border, *, rows=1):
     table = document.add_table(rows=rows, cols=len(weights))
     table.autofit = False
-    width = document.sections[0].page_width - document.sections[0].left_margin - document.sections[0].right_margin
+    width = (
+        document.sections[0].page_width
+        - document.sections[0].left_margin
+        - document.sections[0].right_margin
+    )
     for column, weight in zip(table.columns, weights):
         column.width = int(width * weight / sum(weights))
     for row in table.rows:
@@ -107,12 +115,22 @@ def panel_table(document, weights, fill, border, *, rows=1):
 
 def cell_text(cell, label, value, *, accent=False):
     paragraph = cell.paragraphs[0]
-    set_font(paragraph.add_run(label + "\n").font, color=INDIGO if accent else MUTED, size=8, bold=True)
-    set_font(paragraph.add_run(value).font, color=INDIGO if accent else INK, size=10, bold=True)
+    set_font(
+        paragraph.add_run(label + "\n").font,
+        color=INDIGO if accent else MUTED,
+        size=8,
+        bold=True,
+    )
+    set_font(
+        paragraph.add_run(value).font,
+        color=INDIGO if accent else INK,
+        size=10,
+        bold=True,
+    )
 
 
 def contents_panel(document):
-    cell, = panel_table(document, [1], ACCENT_PANEL, ACCENT_BORDER).rows[0].cells
+    (cell,) = panel_table(document, [1], ACCENT_PANEL, ACCENT_BORDER).rows[0].cells
     paragraph = cell.paragraphs[0]
     set_font(paragraph.add_run("Contents  ").font, color=MUTED, size=9, bold=True)
     for key, label in contents_links():
@@ -137,20 +155,33 @@ def add_bookmark(paragraph, key, number):
 
 def add_diagram(document, phases):
     timed = any(phase.start is not None for phase in phases)
-    caption = document.add_paragraph("Implementation timeline" if timed else DIAGRAM_TITLE, style="Heading 2")
+    caption = document.add_paragraph(
+        "Implementation timeline" if timed else DIAGRAM_TITLE, style="Heading 2"
+    )
     caption.paragraph_format.space_before = Pt(3)
     for row_index, row in enumerate(phase_rows(phases)):
         if row_index:
             gap = document.add_paragraph()
             gap.paragraph_format.space_after = Pt(0)
             gap.paragraph_format.line_spacing = Pt(7)
-        cells = panel_table(document, [1] * len(row), ACCENT_PANEL, ACCENT_BORDER).rows[0].cells
+        cells = (
+            panel_table(document, [1] * len(row), ACCENT_PANEL, ACCENT_BORDER)
+            .rows[0]
+            .cells
+        )
         for index, (cell, (phase, label)) in enumerate(zip(cells, row)):
-            cell_text(cell, phase + (" →" if not timed and index < len(row) - 1 else ""), label, accent=True)
+            cell_text(
+                cell,
+                phase + (" →" if not timed and index < len(row) - 1 else ""),
+                label,
+                accent=True,
+            )
 
 
 def add_content_table(document, rows):
-    table = panel_table(document, [1] * len(rows[0]), None, PANEL_BORDER, rows=len(rows))
+    table = panel_table(
+        document, [1] * len(rows[0]), None, PANEL_BORDER, rows=len(rows)
+    )
     table.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:tblHeader"))
     for index, (row, values) in enumerate(zip(table.rows, rows)):
         for cell, value in zip(row.cells, values):
@@ -162,7 +193,12 @@ def add_content_table(document, rows):
                 cell.paragraphs[0].paragraph_format.keep_with_next = True
             for text, bold in inline_runs(value):
                 run = cell.paragraphs[0].add_run(text)
-                set_font(run.font, color=INDIGO if index == 0 else INK, size=9, bold=index == 0 or bold)
+                set_font(
+                    run.font,
+                    color=INDIGO if index == 0 else INK,
+                    size=9,
+                    bold=index == 0 or bold,
+                )
 
 
 def render_word(proposal: dict) -> bytes:
@@ -195,7 +231,11 @@ def render_word(proposal: dict) -> bytes:
             if kind == "table":
                 add_content_table(document, content)
                 continue
-            style = {"heading": "Heading 2", "bullet": "List Bullet", "paragraph": "Normal"}[kind]
+            style = {
+                "heading": "Heading 2",
+                "bullet": "List Bullet",
+                "paragraph": "Normal",
+            }[kind]
             paragraph = document.add_paragraph(style=style)
             for text, bold in inline_runs(content):
                 run = paragraph.add_run(text)

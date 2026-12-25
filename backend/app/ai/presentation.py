@@ -5,7 +5,9 @@ from emoji import replace_emoji
 
 def without_emoji(text: str) -> str:
     # Preserve these symbols when used without an emoji presentation selector.
-    return replace_emoji(text, replace=lambda char, _: char if char in {"©", "®", "™"} else "")
+    return replace_emoji(
+        text, replace=lambda char, _: char if char in {"©", "®", "™"} else ""
+    )
 
 
 def clean_generated_text(value):

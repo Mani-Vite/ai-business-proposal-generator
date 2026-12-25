@@ -8,9 +8,23 @@ from google.genai import errors, types
 from httpx import RequestError, TimeoutException
 from pydantic import BaseModel, ValidationError
 
-from ..schemas import ChatReply, ChatRequest, GeneratedProposal, Metadata, Sections, SelectedChatReply, SECTION_HEADINGS
+from ..schemas import (
+    SECTION_HEADINGS,
+    ChatReply,
+    ChatRequest,
+    GeneratedProposal,
+    Metadata,
+    Sections,
+    SelectedChatReply,
+)
+from .guardrails import (
+    OFF_TOPIC,
+    PRIVATE_REQUEST,
+    PolicyDecision,
+    Refused,
+    RequestBudget,
+)
 from .presentation import without_emoji
-from .guardrails import OFF_TOPIC, PRIVATE_REQUEST, PolicyDecision, Refused, RequestBudget
 from .prompts import INPUT_POLICY, OUTPUT_REVIEW, PROPOSAL_CHAT, PROPOSAL_GENERATION
 from .proposal_content import DetailedProposal, include_payment_schedule
 from .table_edits import TableEditConflict, preserve_table_columns
@@ -21,7 +35,8 @@ logger = logging.getLogger("uvicorn.error")
 PROPOSAL_CONTEXT = re.compile(
     r"\b(?:proposal|project|client|scope|budget|timeline|milestones?|deliverables?|"
     r"launch|redesign|migration|campaign|grant|pitch|funding|retailer|migrate|"
-    r"website|inventory|kickoff)\b", re.IGNORECASE,
+    r"website|inventory|kickoff)\b",
+    re.IGNORECASE,
 )
 EDIT_REQUEST = re.compile(
     r"\b(?:shorten|revise|rewrite|edit|expand|improve|summarize|adjust|add|clarify|"
@@ -72,8 +87,14 @@ class ProposalAI:
         self.budget = RequestBudget()
 
     def structured(
-        self, instructions: str, payload: dict, schema: type[T], *, output_tokens: int = 5000,
-        timeout_ms: int | None = None, response_schema: dict | None = None,
+        self,
+        instructions: str,
+        payload: dict,
+        schema: type[T],
+        *,
+        output_tokens: int = 5000,
+        timeout_ms: int | None = None,
+        response_schema: dict | None = None,
     ) -> T:
         if self.client is None:
             raise ProviderUnavailable("configuration")
@@ -84,9 +105,15 @@ class ProposalAI:
                 config=types.GenerateContentConfig(
                     system_instruction=instructions,
                     response_mime_type="application/json",
-                    response_json_schema=response_schema if response_schema is not None else schema.model_json_schema(),
+                    response_json_schema=(
+                        response_schema
+                        if response_schema is not None
+                        else schema.model_json_schema()
+                    ),
                     max_output_tokens=output_tokens,
-                    http_options=types.HttpOptions(timeout=timeout_ms) if timeout_ms else None,
+                    http_options=(
+                        types.HttpOptions(timeout=timeout_ms) if timeout_ms else None
+                    ),
                 ),
             )
             if response.prompt_feedback and response.prompt_feedback.block_reason:
@@ -103,13 +130,23 @@ class ProposalAI:
             }:
                 raise Refused
             if reason != types.FinishReason.STOP or not response.text:
-                logger.warning("Gemini response incomplete for %s (finish=%s)", schema.__name__, reason)
+                logger.warning(
+                    "Gemini response incomplete for %s (finish=%s)",
+                    schema.__name__,
+                    reason,
+                )
                 raise ProviderUnavailable("invalid_reply")
             return schema.model_validate_json(response.text, strict=True)
         except errors.APIError as exc:
-            logger.warning("Gemini API failed for %s (HTTP %s)", schema.__name__, exc.code)
+            logger.warning(
+                "Gemini API failed for %s (HTTP %s)", schema.__name__, exc.code
+            )
             if exc.code == 429:
-                retry_after = exc.response.headers.get("Retry-After") if exc.response is not None else None
+                retry_after = (
+                    exc.response.headers.get("Retry-After")
+                    if exc.response is not None
+                    else None
+                )
                 raise ProviderUnavailable("quota", retry_after) from exc
             if exc.code in {408, 504}:
                 raise ProviderUnavailable("timeout") from exc
@@ -120,11 +157,21 @@ class ProposalAI:
             logger.warning("Gemini timed out for %s", schema.__name__)
             raise ProviderUnavailable("timeout") from exc
         except RequestError as exc:
-            logger.warning("Gemini transport failed for %s (%s)", schema.__name__, type(exc).__name__)
+            logger.warning(
+                "Gemini transport failed for %s (%s)",
+                schema.__name__,
+                type(exc).__name__,
+            )
             raise ProviderUnavailable("unavailable") from exc
         except ValidationError as exc:
-            error_types = sorted({error["type"] for error in exc.errors(include_input=False)})
-            logger.warning("Gemini reply failed validation for %s (%s)", schema.__name__, ", ".join(error_types))
+            error_types = sorted(
+                {error["type"] for error in exc.errors(include_input=False)}
+            )
+            logger.warning(
+                "Gemini reply failed validation for %s (%s)",
+                schema.__name__,
+                ", ".join(error_types),
+            )
             raise ProviderUnavailable("invalid_reply") from exc
 
     def check_request(self, text: str, task: str, *, selected: str | None = None):
@@ -143,17 +190,25 @@ class ProposalAI:
                 raise Refused
         elif not (
             PROPOSAL_CONTEXT.search(text)
-            or any(re.search(pattern, text, re.I) for pattern in SECTION_WORDS.values())
-            or selected and SELECTED_SECTION_EDIT.fullmatch(text.rstrip(".!?"))
+            or any(
+                re.search(pattern, text, re.IGNORECASE)
+                for pattern in SECTION_WORDS.values()
+            )
+            or selected
+            and SELECTED_SECTION_EDIT.fullmatch(text.rstrip(".!?"))
         ):
             raise Refused
 
     def review(self, request: str, candidate: BaseModel):
         output = candidate.model_dump()
         serialized = candidate.model_dump_json()
-        if PRIVATE_REQUEST.search(serialized) or (self._api_key and self._api_key in serialized):
+        if PRIVATE_REQUEST.search(serialized) or (
+            self._api_key and self._api_key in serialized
+        ):
             raise Refused
-        decision = self.structured(OUTPUT_REVIEW, {"request": request, "candidate": output}, PolicyDecision)
+        decision = self.structured(
+            OUTPUT_REVIEW, {"request": request, "candidate": output}, PolicyDecision
+        )
         if not decision.allowed:
             raise Refused
 
@@ -177,11 +232,17 @@ class ProposalAI:
                 ),
             )
         content = self.structured(
-            PROPOSAL_GENERATION, {"brief": prompt}, DetailedProposal,
-            output_tokens=9000, timeout_ms=75_000, response_schema=DetailedProposal.provider_schema(),
+            PROPOSAL_GENERATION,
+            {"brief": prompt},
+            DetailedProposal,
+            output_tokens=9000,
+            timeout_ms=75_000,
+            response_schema=DetailedProposal.provider_schema(),
         )
         try:
-            proposal = content.to_draft(show_payment_schedule=include_payment_schedule(prompt))
+            proposal = content.to_draft(
+                show_payment_schedule=include_payment_schedule(prompt)
+            )
         except ValidationError as exc:
             logger.warning("Structured proposal exceeded the document constraints")
             raise ProviderUnavailable("invalid_reply") from exc
@@ -201,8 +262,11 @@ class ProposalAI:
             {
                 "request": request.message,
                 "selected_section": request.active_section,
-                "selected_fragments": [part.text for part in request.selected_parts] or None,
-                "proposal": {key: proposal[key] for key in ("title", *Metadata.model_fields)},
+                "selected_fragments": [part.text for part in request.selected_parts]
+                or None,
+                "proposal": {
+                    key: proposal[key] for key in ("title", *Metadata.model_fields)
+                },
                 "sections": sections,
                 "recent_messages": [
                     {"role": row["role"], "content": row["content"][:2000]}
@@ -216,12 +280,15 @@ class ProposalAI:
         if reply.kind == "suggestion" and not request.selection:
             original = sections[reply.section_key]
             try:
-                reply.proposed_text = preserve_table_columns(original, reply.proposed_text, request.message)
+                reply.proposed_text = preserve_table_columns(
+                    original, reply.proposed_text, request.message
+                )
             except TableEditConflict:
                 reply = ChatReply(
                     kind="clarification",
                     message="The proposed edit would remove or rearrange existing table data in a way I could not match safely. Ask for a specific column or row change, or say which columns to replace.",
-                    section_key=None, proposed_text=None,
+                    section_key=None,
+                    proposed_text=None,
                 )
         self.review(request.message, reply)
         return reply
@@ -230,21 +297,46 @@ class ProposalAI:
     def sample_chat(request: ChatRequest, sections: dict) -> ChatReply:
         if request.selection:
             fragments = [part.text for part in request.selected_parts]
-            fragments[-1] = fragments[-1].rstrip(".!?") + ". Confirm the details with the client."
-            return ChatReply(
-                kind="suggestion", message="Sample revision of the selected text.",
-                section_key=request.active_section, proposed_text="\n".join(fragments),
+            fragments[-1] = (
+                fragments[-1].rstrip(".!?") + ". Confirm the details with the client."
             )
-        targets = [key for key, pattern in SECTION_WORDS.items() if re.search(pattern, request.message, re.I)]
-        key = targets[0] if len(targets) == 1 else request.active_section if not targets else None
+            return ChatReply(
+                kind="suggestion",
+                message="Sample revision of the selected text.",
+                section_key=request.active_section,
+                proposed_text="\n".join(fragments),
+            )
+        targets = [
+            key
+            for key, pattern in SECTION_WORDS.items()
+            if re.search(pattern, request.message, re.IGNORECASE)
+        ]
+        key = (
+            targets[0]
+            if len(targets) == 1
+            else request.active_section if not targets else None
+        )
         if key is None:
-            return ChatReply(kind="clarification", message="Which proposal section should I review?",
-                             section_key=None, proposed_text=None)
+            return ChatReply(
+                kind="clarification",
+                message="Which proposal section should I review?",
+                section_key=None,
+                proposed_text=None,
+            )
         if not EDIT_REQUEST.search(request.message):
-            return ChatReply(kind="feedback", message=f"Review {SECTION_HEADINGS[key]} for specific, verifiable commitments.",
-                             section_key=None, proposed_text=None)
+            return ChatReply(
+                kind="feedback",
+                message=f"Review {SECTION_HEADINGS[key]} for specific, verifiable commitments.",
+                section_key=None,
+                proposed_text=None,
+            )
         body = sections[key].strip()
-        if re.search(r"\b(?:shorten|concise|summarize)\b", request.message, re.I) and body:
+        if (
+            re.search(
+                r"\b(?:shorten|concise|summarize)\b", request.message, re.IGNORECASE
+            )
+            and body
+        ):
             body = re.split(r"(?<=[.!?])\s+|\n+", body, maxsplit=1)[0]
         else:
             additions = {
@@ -255,5 +347,9 @@ class ProposalAI:
                 "risks": "Assign an owner to review security and compliance requirements before delivery.",
             }
             body = f"{body[:7600]}\n\n{additions[key]}".strip()
-        return ChatReply(kind="suggestion", message=f"Sample revision for {SECTION_HEADINGS[key]}.",
-                         section_key=key, proposed_text=body)
+        return ChatReply(
+            kind="suggestion",
+            message=f"Sample revision for {SECTION_HEADINGS[key]}.",
+            section_key=key,
+            proposed_text=body,
+        )

@@ -1,12 +1,11 @@
+import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import unittest
 from unittest.mock import patch
-
-from fastapi.testclient import TestClient
 
 from app.ai.service import ProposalAI
 from app.main import create_app
+from fastapi.testclient import TestClient
 
 
 class PdfExportTests(unittest.TestCase):
@@ -14,15 +13,22 @@ class PdfExportTests(unittest.TestCase):
         directory = self.enterContext(TemporaryDirectory())
         self.enterContext(patch.dict("os.environ", {"AI_MODE": "sample"}))
         sample = ProposalAI("sample", "", None)
-        self.api = self.enterContext(TestClient(create_app(Path(directory) / "test.sqlite3", sample)))
-        created = self.api.post("/api/proposals", json={"prompt": "Draft a bakery website proposal."})
+        self.api = self.enterContext(
+            TestClient(create_app(Path(directory) / "test.sqlite3", sample))
+        )
+        created = self.api.post(
+            "/api/proposals", json={"prompt": "Draft a bakery website proposal."}
+        )
         self.assertEqual(created.status_code, 201)
         self.url = f"/api/proposals/{created.json()['id']}"
 
     def export_with_changes(self, **changes):
         saved = self.api.patch(self.url, json={"revision": 1, **changes})
         self.assertEqual(saved.status_code, 200)
-        return self.api.get(f"{self.url}/export", params={"format": "pdf", "revision": saved.json()["revision"]})
+        return self.api.get(
+            f"{self.url}/export",
+            params={"format": "pdf", "revision": saved.json()["revision"]},
+        )
 
     def test_english_with_accents_and_typographic_punctuation_exports(self):
         result = self.export_with_changes(
@@ -35,9 +41,11 @@ class PdfExportTests(unittest.TestCase):
         self.assertTrue(result.content.startswith(b"%PDF-"))
 
     def test_unsupported_text_in_a_table_returns_a_section_specific_error(self):
-        result = self.export_with_changes(sections={
-            "milestones": "| Item | Owner |\n| --- | --- |\n| Launch | 東京 |",
-        })
+        result = self.export_with_changes(
+            sections={
+                "milestones": "| Item | Owner |\n| --- | --- |\n| Launch | 東京 |",
+            }
+        )
         self.assertEqual(result.status_code, 422)
         self.assertEqual(
             result.json()["detail"],
