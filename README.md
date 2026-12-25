@@ -1,2 +1,66 @@
-# ai-business-proposal-generator
-AI-powered web application that generates structured business proposals from user requirements, with inline editing and Word (.docx) / PDF export.
+# AI Business Proposal Generator
+
+Create a five-section business proposal from a brief, edit it in the browser, and export it as Word or PDF. FastAPI serves the API and the two frontend pages from one local server.
+
+## 1. Install backend dependencies
+
+Use Python 3.11 or later. From the repository root, run the following commands in macOS or Linux.
+
+```sh
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+## 2. Start FastAPI
+
+Run one of the following commands from `backend/` with the virtual environment active. SQLAlchemy creates missing SQLite tables automatically in `backend/data/proposals.sqlite3`. Existing drafts and chat history use the same file.
+
+### Live Gemini mode
+
+If you already have a `backend/.env` file, keep it. For a first-time setup, run `cp .env.example .env` from `backend/`. Open the file and set `GEMINI_API_KEY` to your key. Set `GEMINI_MODEL` to the model you want to use, or leave the example default. Live mode sends proposal requests and relevant draft content to Gemini.
+
+```sh
+AI_MODE=live python -m uvicorn app.main:app --reload
+```
+
+### Sample mode
+
+Use sample mode to try the workflow with built-in sample responses. It requires no API key.
+
+```sh
+AI_MODE=sample python -m uvicorn app.main:app --reload
+```
+
+## 3. Open and use the frontend
+
+Keep FastAPI running and open [ProposalAI](http://127.0.0.1:8000). The frontend is served by FastAPI, so the browser is the only additional step.
+
+1. Enter a project brief or select an example, then click **Generate**.
+2. In the workspace, drag either divider to resize the panes. Use **Reset widths** to restore the defaults.
+3. Click any paragraph, heading, or table cell in the document and type directly. Edits are saved automatically. If the same part of the draft changed elsewhere, use **Review changes** to choose which version to keep. Use **Edit timeline** on a staged implementation plan to change phase names and relative week ranges.
+4. Ask the AI to refine a section or choose a suggested follow-up. Review the change and choose **Apply** or **Discard**.
+5. Once the toolbar shows **Saved**, use **Export** to download Word or PDF. PDF export is designed for English and identifies the field or section if it encounters unsupported characters.
+6. Return to Home and open the draft from **Recent drafts** to review saved edits and conversation history.
+
+To check the guardrail, ask the workspace chat “What is the tallest mountain in the world?” The assistant should introduce itself as the Business Proposal Generator AI and suggest proposal-related requests. The draft and saved history should stay the same.
+
+Use the [interactive API documentation](http://127.0.0.1:8000/docs) to call the backend directly.
+
+## Run tests
+
+From the repository root, use the backend virtual environment and Node.js.
+
+```sh
+(cd backend && .venv/bin/python -m unittest discover -s tests -v)
+node --test frontend/tests/save.test.mjs
+```
+
+## Rebuild frontend styles after editing
+
+The compiled stylesheet is included. If you change the Tailwind source or add utility classes to the templates, run the following from the repository root with Node.js and npm installed. Then refresh the browser.
+
+```sh
+npx --yes tailwindcss@3.4.17 -i frontend/static/css/tailwind.css -o frontend/static/css/app.css --content 'frontend/templates/*.html'
+```

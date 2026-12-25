@@ -1,0 +1,167 @@
+import { request, submitOnEnter } from "./api.js";
+import { renderSection } from "./document-format.js";
+import { contextualActions } from "./suggestions.js";
+
+export function connectChat({ url, draftSave, getActive, getSections, editSection, headings, history }) {
+  const conversation = document.querySelector("#conversation");
+  const form = document.querySelector("#chat-form");
+  const input = document.querySelector("#chat-input");
+  const send = document.querySelector("#chat-send");
+  const quickActions = document.querySelector("#quick-actions");
+  let busy = false;
+  let lastRequest = [...history].reverse().find(({ role }) => role === "user")?.content || "";
+  let followUps = [];
+  let followUpSection = null;
+
+  function updateSend() {
+    send.disabled = busy || !input.value.trim();
+  }
+
+  function renderActions() {
+    const section = getActive();
+    const actions = followUps.length && (followUpSection === section || followUps.some((action) => action.section_key === section))
+      ? followUps : contextualActions(section, getSections()[section], lastRequest);
+    quickActions.replaceChildren();
+    for (const action of actions) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.disabled = busy;
+      button.textContent = action.prompt;
+      const arrow = document.createElement("span");
+      arrow.setAttribute("aria-hidden", "true");
+      arrow.textContent = "↗";
+      button.append(arrow);
+      button.addEventListener("click", () => ask(action.prompt, action.section_key, false));
+      quickActions.append(button);
+    }
+  }
+
+  function append(role, content, tone = "") {
+    document.querySelector("#chat-intro")?.remove();
+    const entry = document.createElement("div");
+    entry.className = ["message", role, tone].filter(Boolean).join(" ");
+    const name = document.createElement("strong");
+    name.textContent = role === "user" ? "You" : "AI Assistant";
+    const body = document.createElement("p");
+    body.textContent = content;
+    entry.append(name, body);
+    conversation.append(entry);
+    conversation.scrollTop = conversation.scrollHeight;
+    return entry;
+  }
+
+  function suggestionCard(reply, original, contextMatches) {
+    const card = append("assistant", reply.message);
+    const comparison = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Review " + headings[reply.section_key];
+    comparison.append(summary);
+    for (const [label, value] of [["Original", original], ["Suggestion", reply.proposed_text]]) {
+      const title = document.createElement("strong");
+      title.textContent = label;
+      const body = document.createElement("div");
+      body.className = "section-preview";
+      renderSection(body, value);
+      comparison.append(title, body);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "suggestion-actions";
+    const apply = document.createElement("button");
+    apply.type = "button";
+    apply.className = "button button-primary";
+    apply.textContent = "Apply";
+    const discard = document.createElement("button");
+    discard.type = "button";
+    discard.className = "button button-secondary";
+    discard.textContent = "Discard";
+    const outcome = document.createElement("p");
+    outcome.setAttribute("role", "status");
+
+    function resolve(text) {
+      apply.disabled = true;
+      discard.disabled = true;
+      outcome.textContent = text;
+    }
+
+    apply.addEventListener("click", () => {
+      if (!contextMatches()) {
+        resolve("The draft changed. Request a new suggestion.");
+        return;
+      }
+      editSection(reply.section_key, reply.proposed_text);
+      resolve("Applied");
+    });
+    discard.addEventListener("click", () => resolve("Discarded"));
+    actions.append(apply, discard);
+    card.append(comparison, actions, outcome);
+    if (!contextMatches()) resolve("The draft changed. Request a new suggestion.");
+    conversation.scrollTop = conversation.scrollHeight;
+  }
+
+  async function ask(message, section, typed) {
+    if (busy || !message) return;
+    busy = true;
+    updateSend();
+    quickActions.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+    let snapshot;
+    if (typed) input.value = "";
+    const userEntry = append("user", message);
+    const loading = append("assistant", "Reviewing your request…");
+    try {
+      const reply = await draftSave.withSavedDraft((revision) => {
+        snapshot = getSections();
+        return request(url + "/chat", {
+          method: "POST",
+          data: { message, active_section: section, revision, current_sections: snapshot },
+        });
+      });
+      loading.remove();
+      if (reply.kind !== "refusal") {
+        lastRequest = message;
+        followUps = reply.follow_ups || [];
+        followUpSection = section;
+      }
+      if (reply.kind === "suggestion") {
+        const key = reply.section_key;
+        suggestionCard(reply, snapshot[key], () =>
+          draftSave.revision === reply.base_revision && getSections()[key] === snapshot[key]);
+      } else {
+        append("assistant", reply.message, reply.kind === "refusal" ? "warning" : "");
+      }
+    } catch (error) {
+      loading.remove();
+      if (typed && !input.value) input.value = message;
+      const failure = append("assistant", error.message, "warning");
+      const retry = document.createElement("button");
+      retry.className = "button button-secondary button-small";
+      retry.type = "button";
+      retry.textContent = "Retry";
+      retry.addEventListener("click", () => {
+        if (busy) return;
+        failure.remove();
+        userEntry.remove();
+        const usesComposer = typed && input.value.trim() === message;
+        ask(message, section, usesComposer);
+      });
+      failure.append(retry);
+      conversation.scrollTop = conversation.scrollHeight;
+    } finally {
+      busy = false;
+      updateSend();
+      renderActions();
+    }
+  }
+
+  for (const entry of history) append(entry.role, entry.content);
+  input.disabled = false;
+  updateSend();
+  input.addEventListener("input", updateSend);
+  input.addEventListener("keydown", submitOnEnter);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    ask(input.value.trim(), getActive(), true);
+  });
+  document.addEventListener("proposal:section-changed", renderActions);
+  renderActions();
+}

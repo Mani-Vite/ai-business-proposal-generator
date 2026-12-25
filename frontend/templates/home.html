@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}AI Business Proposal Generator · ProposalAI{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ url_for('static', path='js/home.js') }}"></script>
+{% endblock %}
+{% block body %}
+<header class="home-header">
+  <div class="header-inner">
+    <a class="brand" href="/" aria-label="ProposalAI home"><span class="brand-mark" aria-hidden="true">✦</span> ProposalAI</a>
+    {% if sample %}<span class="mode-label">Sample mode</span>{% endif %}
+  </div>
+</header>
+<main class="home-main mx-auto w-full">
+  <div class="hero">
+    <h1>AI Business <span>Proposal Generator</span></h1>
+    <p>Turn a project brief into a client-ready proposal you can edit, refine, and export.</p>
+  </div>
+  <section class="examples" aria-labelledby="example-heading">
+    <h2 id="example-heading" class="small-heading">Start with an example</h2>
+    <div class="example-grid grid gap-3 sm:grid-cols-2">
+      <button class="example-card" aria-pressed="false" type="button" data-example="Draft a business proposal for a SaaS startup seeking $500,000 in seed funding. Include a product roadmap and delivery risks.">
+        <strong><span class="example-icon" aria-hidden="true">◈</span>Business Proposal<span class="example-arrow" aria-hidden="true">↗</span></strong><span>Product roadmap and seed funding for a SaaS startup.</span>
+      </button>
+      <button class="example-card" aria-pressed="false" type="button" data-example="Propose a phased migration of a retailer’s on-premise systems to AWS over 12 weeks. Keep checkout available throughout.">
+        <strong><span class="example-icon" aria-hidden="true">⇄</span>Project Proposal<span class="example-arrow" aria-hidden="true">↗</span></strong><span>A phased cloud migration for an online retailer.</span>
+      </button>
+      <button class="example-card" aria-pressed="false" type="button" data-example="Draft a grant proposal requesting $50,000 for an after-school STEM program. Include delivery milestones and ways to measure participation.">
+        <strong><span class="example-icon" aria-hidden="true">✳</span>Grant Proposal<span class="example-arrow" aria-hidden="true">↗</span></strong><span>Funding for an after-school STEM program.</span>
+      </button>
+      <button class="example-card" aria-pressed="false" type="button" data-example="Draft a sales proposal for a six-month SEO and content program to help an online retailer grow organic revenue.">
+        <strong><span class="example-icon" aria-hidden="true">↗</span>Sales Proposal<span class="example-arrow" aria-hidden="true">↗</span></strong><span>An SEO and content strategy for an e-commerce brand.</span>
+      </button>
+    </div>
+  </section>
+  <form id="generate-form" class="prompt-box" novalidate>
+    <label for="prompt" class="prompt-label">Project brief</label>
+    <textarea id="prompt" name="prompt" rows="2" maxlength="8000" required
+      aria-describedby="prompt-hint generation-status"
+      placeholder="Describe the project, its goals, budget, and timeline…"></textarea>
+    <p id="generation-status" class="status-message prompt-status" role="status" hidden></p>
+    <div class="prompt-footer flex items-center justify-between gap-3">
+      <span id="prompt-hint" class="keyboard-hint">Enter to generate · Shift + Enter for a new line</span>
+      <button class="button button-primary" id="generate" type="submit"><span id="generate-label">Generate proposal</span><span class="generate-icon" aria-hidden="true">↗</span></button>
+    </div>
+  </form>
+  <section id="recent" class="recent" aria-labelledby="recent-heading" hidden>
+    <div class="drafts-heading">
+      <h2 id="recent-heading" class="small-heading">Recent drafts</h2>
+      <button id="view-drafts" class="button button-secondary" type="button" aria-haspopup="dialog" hidden>View all</button>
+    </div>
+    <ul id="draft-list" class="draft-list"></ul>
+    <p id="recent-status" class="status-message" role="status" hidden></p>
+    <button id="recent-retry" type="button" class="button button-secondary" hidden>Retry</button>
+  </section>
+  <dialog id="all-drafts" class="drafts-dialog" aria-labelledby="all-drafts-heading">
+    <div class="drafts-heading">
+      <h2 id="all-drafts-heading">All drafts</h2>
+      <form method="dialog">
+        <button class="button button-secondary" type="submit">Close</button>
+      </form>
+    </div>
+    <p id="all-drafts-status" class="status-message" role="status" hidden></p>
+    <button id="all-drafts-retry" class="button button-secondary" type="button" hidden>Retry</button>
+    <ul id="all-drafts-list" class="draft-list"></ul>
+  </dialog>
+</main>
+{% endblock %}

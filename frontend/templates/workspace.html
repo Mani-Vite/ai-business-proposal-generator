@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}Proposal workspace · ProposalAI{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ url_for('static', path='js/workspace.js') }}"></script>
+{% endblock %}
+{% block body %}
+<div class="workspace" id="workspace" data-proposal-id="{{ proposal_id }}">
+  <header class="workspace-bar flex items-center justify-between gap-3">
+    <div class="workspace-title flex items-center gap-3">
+      <a class="back-link" href="/"><span aria-hidden="true">←</span> Home</a>
+      <input id="bar-title" type="text" maxlength="180" aria-label="Proposal title in toolbar" placeholder="Proposal title" disabled>
+    </div>
+    <div class="bar-actions flex items-center gap-3">
+      <button id="reset-layout" type="button" class="button button-secondary" title="Restore default panel widths">Reset widths</button>
+      <span id="save-state" role="status">Loading…</span>
+      <button id="retry-save" class="button button-secondary" type="button" hidden>Retry save</button>
+      <details class="export-menu" id="export-menu">
+        <summary class="button button-secondary export-trigger">
+          <span class="download-icon" aria-hidden="true"></span>
+          Export
+          <span class="export-chevron" aria-hidden="true"></span>
+        </summary>
+        <div class="export-options">
+          <button type="button" data-format="docx" disabled>Word <span>.docx</span></button>
+          <button type="button" data-format="pdf" disabled>PDF <span>.pdf</span></button>
+        </div>
+      </details>
+    </div>
+  </header>
+  <p id="workspace-status" class="workspace-notice" role="status" hidden></p>
+  <div class="workspace-scroll">
+    <div class="workspace-columns">
+      <aside class="chat-panel" id="chat-panel" aria-labelledby="chat-heading">
+        <header class="chat-heading">
+          <div class="flex items-center justify-between gap-2">
+            <h2 id="chat-heading"><span class="assistant-mark" aria-hidden="true">✦</span> AI Assistant</h2>
+            {% if sample %}<span class="mode-label">Sample</span>{% endif %}
+          </div>
+          <p id="active-section">Select a section to refine</p>
+        </header>
+        <div id="conversation" class="conversation" role="log" aria-label="Proposal conversation">
+          <p id="chat-intro" class="chat-intro">Ask for feedback or a revision to a proposal section.</p>
+        </div>
+        <div class="chat-controls">
+          <div id="quick-actions" class="quick-actions" aria-label="Suggested follow-ups"></div>
+          <form id="chat-form" class="chat-composer" novalidate>
+            <label class="sr-only" for="chat-input">Ask for changes</label>
+            <textarea id="chat-input" rows="2" maxlength="2000" placeholder="Ask for changes…" required disabled></textarea>
+            <button id="chat-send" class="button button-primary chat-send" type="submit" aria-label="Send refinement request" disabled>
+              <span class="send-arrow" aria-hidden="true"></span>
+            </button>
+          </form>
+        </div>
+      </aside>
+      <div class="panel-divider" data-divider="chat" role="separator" aria-orientation="vertical" aria-label="Resize chat panel" aria-controls="chat-panel" tabindex="0"></div>
+      <main class="canvas" id="canvas" aria-label="Editable proposal">
+        <div id="proposal-paper" hidden>
+          {% for key, label in headings.items() %}
+          <article class="paper" id="page-{{ key }}" aria-labelledby="heading-{{ key }}">
+            {% if loop.first %}
+            <header class="paper-header">
+              <p class="paper-kicker">Business Proposal</p>
+              <textarea id="doc-title" class="doc-title" rows="1" maxlength="180" aria-label="Proposal title"></textarea>
+              <div class="metadata">
+                {% for key, label in [('client_name', 'Client'), ('budget', 'Budget'), ('timeline', 'Timeline')] %}
+                <label>{{ label }}<input type="text" maxlength="3000" placeholder="TBD" data-field="{{ key }}"></label>
+                {% endfor %}
+                <div class="meta-status">Status <span>Draft</span></div>
+              </div>
+              <nav class="contents" aria-label="Proposal contents">
+                <strong>Contents</strong>
+                {% for section_key, short_label in short_headings.items() %}
+                <button type="button" data-jump="{{ section_key }}">{{ loop.index }}. {{ short_label }}</button>
+                {% endfor %}
+              </nav>
+            </header>
+            {% endif %}
+            <section class="document-section" id="section-{{ key }}" data-key="{{ key }}">
+              <div class="section-header">
+                <h2 id="heading-{{ key }}"><span>{{ loop.index }}.</span> {{ label }}</h2>
+              </div>
+              {% if key == 'plan' %}
+              <figure id="phase-diagram" class="phase-diagram" hidden>
+                <div class="section-header">
+                  <figcaption id="phase-caption">Implementation sequence</figcaption>
+                  <button class="button button-secondary button-small" type="button" id="edit-timeline">Edit timeline</button>
+                </div>
+                <ol id="phase-steps"></ol>
+              </figure>
+              {% endif %}
+              <div class="section-preview" id="body-{{ key }}" data-body="{{ key }}"></div>
+              <p class="section-edit-notice" data-edit-notice="{{ key }}" role="status" hidden></p>
+            </section>
+            <footer class="paper-footer">Page {{ loop.index }} of {{ headings|length }}</footer>
+          </article>
+          {% endfor %}
+        </div>
+      </main>
+      <div class="panel-divider" data-divider="pages" role="separator" aria-orientation="vertical" aria-label="Resize pages panel" aria-controls="pages-panel" tabindex="0"></div>
+      <aside class="thumbnail-panel" id="pages-panel" aria-labelledby="pages-heading">
+        <div class="pages-heading"><h2 id="pages-heading">Pages</h2><span id="page-position">1 / {{ headings|length }}</span></div>
+        <progress id="page-progress" class="page-progress" value="1" max="{{ headings|length }}" aria-label="Proposal page position"></progress>
+        {% for key, label in headings.items() %}
+        <button type="button" class="thumbnail" data-jump="{{ key }}" aria-label="Jump to {{ label }}" disabled>
+          <span class="thumbnail-paper">
+            <span class="thumbnail-line" aria-hidden="true"></span>
+            <span class="thumbnail-title">{{ label }}</span>
+            {% if key == 'plan' %}<span id="timeline-thumbnail" class="timeline-thumbnail" hidden></span>{% endif %}
+            <span class="thumbnail-preview" data-preview="{{ key }}"></span>
+          </span>
+          <span class="thumbnail-caption">Page {{ loop.index }}</span>
+        </button>
+        {% endfor %}
+      </aside>
+    </div>
+  </div>
+</div>
+<dialog id="save-conflict" class="timeline-editor save-conflict" aria-labelledby="save-conflict-title">
+  <form id="save-conflict-form">
+    <h2 id="save-conflict-title">Review save conflict</h2>
+    <p id="save-conflict-description">Choose which version to keep for each conflicting change.</p>
+    <div id="save-conflict-items"></div>
+    <p id="save-conflict-error" role="alert" hidden></p>
+    <footer>
+      <button type="button" id="cancel-save-conflict" class="button button-secondary">Cancel</button>
+      <button type="submit" class="button button-primary">Continue saving</button>
+    </footer>
+  </form>
+</dialog>
+<dialog id="timeline-editor" class="timeline-editor" aria-labelledby="timeline-editor-title">
+  <form id="timeline-form">
+    <h2 id="timeline-editor-title">Edit implementation timeline</h2>
+    <p>Week numbers are optional and relative to project kickoff.</p>
+    <div id="timeline-fields"></div>
+    <p id="timeline-error" role="alert" hidden></p>
+    <footer>
+      <button type="button" class="button button-secondary" id="cancel-timeline">Cancel</button>
+      <button type="submit" class="button button-primary">Apply to document</button>
+    </footer>
+  </form>
+</dialog>
+{% endblock %}
