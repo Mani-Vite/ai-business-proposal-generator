@@ -20,9 +20,10 @@ from .document import (
     content_blocks,
     inline_runs,
     contents_links,
+    cover_cells,
     diagram_phases,
-    metadata_cells,
-    phase_labels,
+    full_cover_details,
+    phase_rows,
     section_blocks,
 )
 
@@ -40,14 +41,15 @@ def configure(document):
     section.left_margin = section.right_margin = Inches(.8)
     section.top_margin = section.bottom_margin = Inches(.75)
     section.footer_distance = Inches(.35)
+    section.different_first_page_header_footer = True
 
     for name, color, size, bold in (
         ("Normal", INK, 11, False),
-        ("Title", INK, 25, True),
+        ("Title", INK, 35, True),
         ("Heading 1", INDIGO, 16, True),
         ("Heading 2", INK, 11, True),
         ("List Bullet", INK, 11, False),
-        ("Proposal Kicker", INDIGO, 9, True),
+        ("Proposal Kicker", INDIGO, 11, True),
     ):
         style = document.styles[name] if name in document.styles else document.styles.add_style(name, WD_STYLE_TYPE.PARAGRAPH)
         set_font(style.font, color=color, size=size, bold=bold)
@@ -134,12 +136,17 @@ def add_bookmark(paragraph, key, number):
 
 
 def add_diagram(document, phases):
-    timed = all(phase.start for phase in phases)
+    timed = any(phase.start is not None for phase in phases)
     caption = document.add_paragraph("Implementation timeline" if timed else DIAGRAM_TITLE, style="Heading 2")
     caption.paragraph_format.space_before = Pt(3)
-    cells = panel_table(document, [1] * len(phases), ACCENT_PANEL, ACCENT_BORDER).rows[0].cells
-    for index, (cell, (phase, label)) in enumerate(zip(cells, phase_labels(phases))):
-        cell_text(cell, phase + (" →" if not any(phase.start for phase in phases) and index < len(phases) - 1 else ""), label, accent=True)
+    for row_index, row in enumerate(phase_rows(phases)):
+        if row_index:
+            gap = document.add_paragraph()
+            gap.paragraph_format.space_after = Pt(0)
+            gap.paragraph_format.line_spacing = Pt(7)
+        cells = panel_table(document, [1] * len(row), ACCENT_PANEL, ACCENT_BORDER).rows[0].cells
+        for index, (cell, (phase, label)) in enumerate(zip(cells, row)):
+            cell_text(cell, phase + (" →" if not timed and index < len(row) - 1 else ""), label, accent=True)
 
 
 def add_content_table(document, rows):
@@ -151,6 +158,8 @@ def add_content_table(document, rows):
                 shade = OxmlElement("w:shd")
                 shade.set(qn("w:fill"), ACCENT_PANEL if index == 0 else PANEL)
                 cell._tc.get_or_add_tcPr().append(shade)
+            if index == 0:
+                cell.paragraphs[0].paragraph_format.keep_with_next = True
             for text, bold in inline_runs(value):
                 run = cell.paragraphs[0].add_run(text)
                 set_font(run.font, color=INDIGO if index == 0 else INK, size=9, bold=index == 0 or bold)
@@ -160,19 +169,24 @@ def render_word(proposal: dict) -> bytes:
     document = Document()
     configure(document)
     document.core_properties.title = proposal["title"]
-    document.add_paragraph(KICKER, style="Proposal Kicker")
-    document.add_heading(proposal["title"], 0)
-    for cell, (label, value) in zip(panel_table(document, [1] * 4, PANEL, PANEL_BORDER).rows[0].cells, metadata_cells(proposal)):
+    kicker = document.add_paragraph(KICKER, style="Proposal Kicker")
+    kicker.paragraph_format.space_before = Pt(125)
+    kicker.paragraph_format.space_after = Pt(17)
+    title = document.add_heading(proposal["title"], 0)
+    title.paragraph_format.space_after = Pt(29)
+    cover = panel_table(document, [1] * 4, PANEL, PANEL_BORDER)
+    for cell, (label, value) in zip(cover.rows[0].cells, cover_cells(proposal)):
         cell_text(cell, label, value, accent=label == "Status")
-    gap = document.add_paragraph()
-    gap.paragraph_format.space_after = Pt(0)
-    gap.paragraph_format.line_spacing = Pt(8)
+    document.add_page_break()
     contents_panel(document)
+    for label, value in full_cover_details(proposal):
+        paragraph = document.add_paragraph()
+        paragraph.add_run(label + " ").bold = True
+        paragraph.add_run(value)
 
     for number, (key, title, lines) in enumerate(section_blocks(proposal), 1):
         heading = document.add_heading(title, 1)
-        heading.paragraph_format.page_break_before = number > 1
-        heading.paragraph_format.space_before = Pt(16 if number == 1 else 0)
+        heading.paragraph_format.space_before = Pt(17)
         add_bookmark(heading, key, number)
         phases = diagram_phases(lines) if key == "plan" else []
         if phases:

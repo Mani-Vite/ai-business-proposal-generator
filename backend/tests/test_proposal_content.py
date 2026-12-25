@@ -4,7 +4,7 @@ from pydantic import ValidationError
 
 from app.ai.proposal_content import DetailedProposal, include_payment_schedule
 from app.exports.document import content_blocks, diagram_phases
-from app.schemas import SECTION_HEADINGS
+from app.schemas import ChatReply, SECTION_HEADINGS
 
 
 def booking_proposal():
@@ -83,6 +83,33 @@ class ProposalContentTests(unittest.TestCase):
         self.assertIn("Payment milestones and invoicing terms are to be agreed", sections["milestones"])
         self.assertIn("## Proposal acceptance", sections["risks"])
         self.assertEqual([phase.start for phase in diagram_phases(sections["plan"].splitlines())], [1, 3, 7])
+
+    def test_generation_and_revisions_remove_emoji_sequences(self):
+        content = booking_proposal()
+        content["title"] = "Booking portal 🗓️"
+        content["metadata"]["client_name"] = "Example Arts Center™ 🎨"
+        content["scope"]["executive_summary"] = "👩🏽‍💻 Build online booking — budget $15,000."
+        content["plan"]["phases"][0]["name"] = "Discovery 1️⃣"
+        content["milestones"]["checkpoints"][0]["approver"] = "Client sponsor ✅"
+
+        draft = DetailedProposal.model_validate(content).to_draft()
+        self.assertEqual(draft.title, "Booking portal")
+        self.assertEqual(draft.metadata.client_name, "Example Arts Center™")
+        self.assertIn("Build online booking — budget $15,000.", draft.sections.scope)
+        self.assertEqual(diagram_phases(draft.sections.plan.splitlines())[0].label, "Discovery")
+        self.assertIn("Client sponsor", draft.sections.milestones)
+        for emoji in ["👩🏽‍💻", "1️⃣", "✅", "\ufe0f"]:
+            self.assertNotIn(emoji, draft.model_dump_json())
+
+        reply = ChatReply(
+            kind="suggestion", message="Updated milestones ✅", section_key="milestones",
+            proposed_text="## Launch 🚀\n\n| Timing | Approver |\n| --- | --- |\n| Week 8 | Owner 🇺🇸 |",
+        )
+        self.assertNotIn("🚀", reply.proposed_text)
+        self.assertNotIn("🇺🇸", reply.proposed_text)
+        self.assertNotIn("✅", reply.message)
+        table, = [value for kind, value in content_blocks(reply.proposed_text.splitlines()) if kind == "table"]
+        self.assertEqual(table[-1], ["Week 8", "Owner"])
 
     def test_provider_schema_keeps_shape_with_local_limits(self):
         schema = DetailedProposal.provider_schema()

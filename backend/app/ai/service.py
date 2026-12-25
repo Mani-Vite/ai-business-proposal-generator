@@ -9,6 +9,7 @@ from httpx import RequestError, TimeoutException
 from pydantic import BaseModel, ValidationError
 
 from ..schemas import ChatReply, ChatRequest, GeneratedProposal, Metadata, Sections, SECTION_HEADINGS
+from .presentation import without_emoji
 from .guardrails import OFF_TOPIC, PRIVATE_REQUEST, PolicyDecision, Refused, RequestBudget
 from .prompts import INPUT_POLICY, OUTPUT_REVIEW, PROPOSAL_CHAT, PROPOSAL_GENERATION
 from .proposal_content import DetailedProposal, include_payment_schedule
@@ -164,7 +165,7 @@ class ProposalAI:
                 title="Sample Project Proposal",
                 metadata=Metadata(),
                 sections=Sections(
-                    scope=f"Project brief: {prompt}\n\nConfirm the deliverables and exclusions at kickoff.",
+                    scope=f"Project brief: {without_emoji(prompt)}\n\nConfirm the deliverables and exclusions at kickoff.",
                     solutions="Review the current process and recommend an approach aligned with the project goals.",
                     plan=(
                         "Phase 1: Discovery\nConfirm the brief, constraints, and acceptance criteria.\n\n"

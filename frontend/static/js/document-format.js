@@ -13,6 +13,36 @@ function cells(line) {
   return line.startsWith("|") && line.endsWith("|") ? line.slice(1, -1).split(/(?<!\\)\|/).map((part) => part.trim().replace(/\\\|/g, "|")) : [];
 }
 
+function readTable(lines, index) {
+  const columns = cells(lines[index]);
+  const alignment = cells(lines[index + 1] || "");
+  const firstRow = cells(lines[index + 2] || "");
+  if (columns.length < 2 || columns.length > 8 || firstRow.length !== columns.length ||
+      alignment.length !== columns.length || !alignment.every((cell) => /^:?-{3,}:?$/.test(cell))) return null;
+  const rows = [];
+  let next = index + 2;
+  while (next < lines.length) {
+    const row = cells(lines[next]);
+    if (row.length !== columns.length) break;
+    rows.push(row);
+    next += 1;
+  }
+  return { columns, rows, next };
+}
+
+export function readTables(value) {
+  const lines = value.split(/\r\n?|\n/).map((line) => line.trim());
+  const tables = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const table = readTable(lines, index);
+    if (table) {
+      tables.push(table);
+      index = table.next - 1;
+    }
+  }
+  return tables;
+}
+
 export function renderSection(node, value) {
   node.replaceChildren();
   const lines = value.split(/\r\n?|\n/).map((line) => line.trim());
@@ -31,25 +61,22 @@ export function renderSection(node, value) {
     }
     list = null;
     if (!line) continue;
-    const columns = cells(line);
-    const alignment = cells(lines[index + 1] || "");
-    const firstRow = cells(lines[index + 2] || "");
-    if (columns.length >= 2 && columns.length <= 8 && firstRow.length === columns.length &&
-        alignment.length === columns.length && alignment.every((cell) => /^:?-{3,}:?$/.test(cell))) {
+    const parsed = readTable(lines, index);
+    if (parsed) {
       const table = document.createElement("table");
       const header = table.createTHead().insertRow();
-      for (const label of columns) {
+      for (const label of parsed.columns) {
         const cell = document.createElement("th");
         cell.scope = "col";
         appendInline(cell, label);
         header.append(cell);
       }
       const body = table.createTBody();
-      index += 1;
-      while (cells(lines[index + 1] || "").length === columns.length) {
+      for (const values of parsed.rows) {
         const row = body.insertRow();
-        for (const text of cells(lines[++index])) appendInline(row.insertCell(), text);
+        for (const text of values) appendInline(row.insertCell(), text);
       }
+      index = parsed.next - 1;
       const wrapper = document.createElement("div");
       wrapper.className = "document-table";
       wrapper.append(table);

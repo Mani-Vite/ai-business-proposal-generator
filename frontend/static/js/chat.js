@@ -2,7 +2,7 @@ import { request, submitOnEnter } from "./api.js";
 import { renderSection } from "./document-format.js";
 import { contextualActions } from "./suggestions.js";
 
-export function connectChat({ url, draftSave, getActive, getSections, editSection, headings, history }) {
+export function connectChat({ url, draftSave, getActive, getSections, applySuggestion, showPreview, closePreview, headings, history }) {
   const conversation = document.querySelector("#conversation");
   const form = document.querySelector("#chat-form");
   const input = document.querySelector("#chat-input");
@@ -67,6 +67,10 @@ export function connectChat({ url, draftSave, getActive, getSections, editSectio
 
     const actions = document.createElement("div");
     actions.className = "suggestion-actions";
+    const preview = document.createElement("button");
+    preview.type = "button";
+    preview.className = "button button-secondary";
+    preview.textContent = "Preview in document";
     const apply = document.createElement("button");
     apply.type = "button";
     apply.className = "button button-primary";
@@ -79,21 +83,34 @@ export function connectChat({ url, draftSave, getActive, getSections, editSectio
     outcome.setAttribute("role", "status");
 
     function resolve(text) {
+      preview.disabled = true;
       apply.disabled = true;
       discard.disabled = true;
       outcome.textContent = text;
     }
 
+    preview.addEventListener("click", () => {
+      if (!contextMatches()) {
+        closePreview(preview);
+        resolve("The draft changed. Request a new suggestion.");
+        return;
+      }
+      showPreview(reply.section_key, original, reply.proposed_text, preview);
+    });
     apply.addEventListener("click", () => {
+      closePreview(preview);
       if (!contextMatches()) {
         resolve("The draft changed. Request a new suggestion.");
         return;
       }
-      editSection(reply.section_key, reply.proposed_text);
+      applySuggestion(reply.section_key, original, reply.proposed_text);
       resolve("Applied");
     });
-    discard.addEventListener("click", () => resolve("Discarded"));
-    actions.append(apply, discard);
+    discard.addEventListener("click", () => {
+      closePreview(preview);
+      resolve("Discarded");
+    });
+    actions.append(preview, apply, discard);
     card.append(comparison, actions, outcome);
     if (!contextMatches()) resolve("The draft changed. Request a new suggestion.");
     conversation.scrollTop = conversation.scrollHeight;

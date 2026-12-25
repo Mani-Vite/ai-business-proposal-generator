@@ -3,6 +3,8 @@ import { connectChat } from "./chat.js";
 import { DraftSave } from "./save.js";
 import { connectSaveConflict } from "./save-conflict.js";
 import { connectTimelineEditor, renderPhaseDiagram } from "./diagram.js";
+import { reviewDraft } from "./export-review.js";
+import { renderSuggestionPreview } from "./suggestion-preview.js";
 import { connectLayout } from "./layout.js";
 import { connectSectionEditor, renderSection } from "./document-format.js";
 
@@ -10,8 +12,14 @@ const workspace = document.querySelector("#workspace");
 const url = "/api/proposals/" + workspace.dataset.proposalId;
 const paper = document.querySelector("#proposal-paper");
 const canvas = document.querySelector("#canvas");
+const viewBar = document.querySelector(".document-view-bar");
+const viewButtons = [...viewBar.querySelectorAll("[data-document-view]")];
+const pageGrid = document.querySelector("#proposal-grid");
+const gridCards = [...pageGrid.querySelectorAll("[data-grid-page]")];
+const sheets = Object.fromEntries([...paper.children].map((sheet) => [sheet.id.slice(5), sheet]));
 const notice = document.querySelector("#workspace-status");
 const indicator = document.querySelector("#save-state");
+const toolbarPagePosition = document.querySelector("#toolbar-page-position");
 const retry = document.querySelector("#retry-save");
 const menu = document.querySelector("#export-menu");
 const sectionNodes = [...document.querySelectorAll(".document-section")];
@@ -23,12 +31,30 @@ const headings = Object.fromEntries(sectionNodes.map((node) => [
   node.dataset.key, node.querySelector("h2").textContent.trim().replace(/^\d+\.\s*/, ""),
 ]));
 const thumbnails = [...document.querySelectorAll(".thumbnail")];
+const sectionLinks = [...document.querySelectorAll(".contents [data-jump]")];
 const titleInputs = [document.querySelector("#bar-title"), document.querySelector("#doc-title")];
+const metadataInputs = [...document.querySelectorAll("[data-field]")];
+const paneNav = document.querySelector(".workspace-panes");
+const paneButtons = [...paneNav.querySelectorAll("[data-workspace-pane]")];
 const exportButtons = [...document.querySelectorAll("[data-format]")];
 let active = null;
 let jumpPosition = null;
+let openPreview = null;
+const undoBySection = new Map();
 connectLayout();
 const bodies = {};
+
+function selectPane(pane) {
+  if (workspace.dataset.mobilePane === pane) return;
+  workspace.dataset.mobilePane = pane;
+  for (const button of paneButtons) {
+    button.setAttribute("aria-pressed", button.dataset.workspacePane === pane ? "true" : "false");
+  }
+}
+
+for (const button of paneButtons) {
+  button.addEventListener("click", () => selectPane(button.dataset.workspacePane));
+}
 
 function showNotice(message) {
   notice.textContent = message;
@@ -40,16 +66,26 @@ function selectSection(key) {
   active = key;
   const page = thumbnails.findIndex((button) => button.dataset.jump === key) + 1;
   document.querySelector("#page-position").textContent = page + " / " + thumbnails.length;
+  toolbarPagePosition.textContent = `Page ${page} of ${thumbnails.length}`;
   document.querySelector("#page-progress").value = page;
   document.querySelector("#active-section").textContent = headings[key];
-  for (const button of thumbnails) {
+  for (const button of [...thumbnails, ...sectionLinks]) {
     if (button.dataset.jump === key) button.setAttribute("aria-current", "true");
     else button.removeAttribute("aria-current");
+  }
+  for (const card of gridCards) {
+    if (card.dataset.gridPage === key) card.setAttribute("aria-current", "page");
+    else card.removeAttribute("aria-current");
   }
   if (changed) document.dispatchEvent(new Event("proposal:section-changed"));
 }
 
 function updateEditor(key, value, redraw = true) {
+  if (bodies[key] !== value) {
+    if (openPreview?.key === key) closePreview();
+    undoBySection.delete(key);
+    document.querySelector(`[data-suggestion-undo="${key}"]`).hidden = true;
+  }
   bodies[key] = value;
   const preview = editors[key];
   if (redraw) renderSection(preview, value);
@@ -57,16 +93,108 @@ function updateEditor(key, value, redraw = true) {
     .slice(0, 3).map((node) => node.textContent).join(" ");
   previews[key].textContent = excerpt || "Empty section";
   if (key === "plan") renderPhaseDiagram(value);
+  if (!pageGrid.hidden) refreshGridPage(key);
 }
 
-function jumpTo(key) {
+function reflowTitle() {
+  if (!canvas.clientWidth || paper.hidden) return;
+  const field = titleInputs[1];
+  field.style.height = "auto";
+  field.style.height = field.scrollHeight + "px";
+}
+
+function refreshGridPage(key) {
+  const source = sheets[key];
+  const card = gridCards.find((item) => item.dataset.gridPage === key);
+  const copy = source.cloneNode(true);
+  copy.classList.add("page-grid-paper");
+  copy.removeAttribute("id");
+  copy.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"));
+  copy.querySelectorAll("[data-suggestion-document], [data-suggestion-undo], [data-edit-notice], .timeline-heading button")
+    .forEach((element) => element.remove());
+  const previewBody = copy.querySelector("[data-body]");
+  previewBody.hidden = false;
+  previewBody.removeAttribute("contenteditable");
+  renderSection(previewBody, bodies[key]);
+  for (const field of copy.querySelectorAll("input, textarea")) {
+    const text = document.createElement(field.matches("textarea") ? "p" : "span");
+    text.className = field.matches("textarea") ? "doc-title" : "page-grid-value";
+    text.textContent = field.value || field.placeholder;
+    field.replaceWith(text);
+  }
+  card.querySelector(".page-grid-preview").replaceChildren(copy);
+}
+
+function setDocumentView(view) {
+  const grid = view === "grid";
+  if (pageGrid.hidden === !grid) return;
+  if (grid) {
+    for (const card of gridCards) refreshGridPage(card.dataset.gridPage);
+  }
+  paper.hidden = grid;
+  pageGrid.hidden = !grid;
+  for (const button of viewButtons) {
+    button.setAttribute("aria-pressed", button.dataset.documentView === view ? "true" : "false");
+  }
+  if (grid) canvas.scrollTop = 0;
+  else reflowTitle();
+}
+
+function jumpTo(key, destination) {
+  selectPane("document");
+  setDocumentView("single");
   selectSection(key);
-  const sheet = document.querySelector("#page-" + key);
+  const sheet = sheets[key];
   const section = document.querySelector("#section-" + key);
-  canvas.scrollTop += sheet.getBoundingClientRect().top - canvas.getBoundingClientRect().top - 16;
+  canvas.scrollTop += (destination || sheet).getBoundingClientRect().top - canvas.getBoundingClientRect().top - viewBar.offsetHeight - 16;
   jumpPosition = canvas.scrollTop;
   section.classList.remove("section-highlight");
   requestAnimationFrame(() => section.classList.add("section-highlight"));
+}
+
+function closePreview(owner) {
+  if (!openPreview || (owner && openPreview.owner !== owner)) return;
+  const { key, panel } = openPreview;
+  panel.hidden = true;
+  editors[key].hidden = false;
+  openPreview = null;
+}
+
+function showPreview(key, original, proposed, owner) {
+  closePreview();
+  const panel = document.querySelector(`[data-suggestion-document="${key}"]`);
+  const target = panel.querySelector("[data-suggestion-body]");
+  const swap = panel.querySelector("[data-swap-preview]");
+  const note = panel.querySelector("[data-preview-note]");
+  let showingOriginal = false;
+  function render() {
+    if (showingOriginal) renderSuggestionPreview(target, proposed, original);
+    else renderSuggestionPreview(target, original, proposed);
+    swap.textContent = showingOriginal ? "Show suggestion" : "Show original";
+    note.textContent = showingOriginal
+      ? "Highlights show text that will be replaced or removed."
+      : "Highlights show additions and edits.";
+  }
+  swap.onclick = () => {
+    showingOriginal = !showingOriginal;
+    render();
+  };
+  render();
+  editors[key].hidden = true;
+  panel.hidden = false;
+  openPreview = { key, panel, owner };
+  const close = panel.querySelector("[data-close-preview]");
+  close.onclick = () => {
+    closePreview(owner);
+    selectPane("assistant");
+    owner.focus();
+  };
+  selectPane("document");
+  setDocumentView("single");
+  const change = target.querySelector(".suggestion-change");
+  const offset = change && change.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+  jumpTo(key, offset > canvas.clientHeight / 2 ? change : panel);
+  close.focus({ preventScroll: true });
 }
 
 function exportFilename(response, format) {
@@ -75,6 +203,13 @@ function exportFilename(response, format) {
 }
 
 function connectExport(save) {
+  const dialog = document.querySelector("#export-review");
+  const summary = document.querySelector("#export-review-summary");
+  const list = document.querySelector("#export-review-issues");
+  const confirm = document.querySelector("#confirm-export");
+  let format;
+  let downloading = false;
+
   document.addEventListener("click", (event) => {
     if (!menu.contains(event.target)) menu.open = false;
   });
@@ -84,46 +219,80 @@ function connectExport(save) {
       menu.querySelector("summary").focus();
     }
   });
+  document.querySelector("#cancel-export-review").addEventListener("click", () => dialog.close());
   for (const button of exportButtons) {
     button.disabled = false;
-    button.addEventListener("click", async () => {
+    button.addEventListener("click", () => {
       menu.open = false;
-      const format = button.dataset.format;
-      exportButtons.forEach((item) => { item.disabled = true; });
-      try {
-        await save.flush();
-        const response = await request(url + "/export?" + new URLSearchParams({
-          format, revision: save.revision,
-        }), { binary: true });
-        const href = URL.createObjectURL(await response.blob());
-        const link = document.createElement("a");
-        link.href = href;
-        link.download = exportFilename(response, format);
-        document.body.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(href), 1000);
-        showNotice("");
-      } catch (error) {
-        showNotice(error.message);
-      } finally {
-        exportButtons.forEach((item) => { item.disabled = false; });
+      format = button.dataset.format;
+      const metadata = Object.fromEntries(metadataInputs.map((input) => [input.dataset.field, input.value]));
+      const issues = reviewDraft({ ...metadata, sections: bodies });
+      summary.textContent = issues.length ? "Review these items before sharing the proposal." : "No issues found in the draft checks.";
+      list.replaceChildren();
+      for (const { target, message } of issues) {
+        const item = document.createElement("li");
+        const link = document.createElement("button");
+        link.type = "button";
+        link.textContent = headings[target] || { client_name: "Client", budget: "Budget", timeline: "Timeline" }[target];
+        link.addEventListener("click", () => {
+          dialog.close();
+          closePreview();
+          if (headings[target]) {
+            const heading = document.querySelector("#heading-" + target);
+            jumpTo(target, heading);
+            heading.focus({ preventScroll: true });
+          } else {
+            jumpTo("scope");
+            metadataInputs.find((input) => input.dataset.field === target).focus();
+          }
+        });
+        item.append(link, document.createTextNode(" " + message));
+        list.append(item);
       }
+      confirm.textContent = "Download " + (format === "pdf" ? "PDF" : "Word");
+      dialog.showModal();
     });
   }
+  confirm.addEventListener("click", async () => {
+    if (downloading) return;
+    downloading = true;
+    dialog.close();
+    exportButtons.forEach((item) => { item.disabled = true; });
+    menu.querySelector("summary").focus();
+    try {
+      await save.flush();
+      const response = await request(url + "/export?" + new URLSearchParams({
+        format, revision: save.revision,
+      }), { binary: true });
+      const href = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = exportFilename(response, format);
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+      showNotice("");
+    } catch (error) {
+      showNotice(error.message);
+    } finally {
+      downloading = false;
+      exportButtons.forEach((item) => { item.disabled = false; });
+    }
+  });
 }
 
 async function loadWorkspace() {
   const draft = await request(url);
   const save = new DraftSave(draft, (data) => request(url, { method: "PATCH", data }),
     (state, error) => {
-      indicator.textContent = state;
+      indicator.textContent = state === "Saved" ? "Auto-saved" : state;
       indicator.dataset.state = state;
       retry.hidden = !error;
       retry.textContent = state === "Conflict" ? "Review changes" : "Retry save";
       showNotice(error || "");
     });
-  indicator.textContent = "Saved";
+  indicator.textContent = "Auto-saved";
   indicator.dataset.state = "Saved";
   window.addEventListener("beforeunload", (event) => {
     if (save.pending) {
@@ -133,10 +302,6 @@ async function loadWorkspace() {
   });
 
   const documentTitle = titleInputs[1];
-  function reflowTitle() {
-    documentTitle.style.height = "auto";
-    documentTitle.style.height = documentTitle.scrollHeight + "px";
-  }
   for (const input of titleInputs) {
     input.value = draft.title;
     input.disabled = false;
@@ -144,10 +309,11 @@ async function loadWorkspace() {
       const title = input.value.replace(/[\r\n]+/g, " ");
       for (const field of titleInputs) if (field.value !== title) field.value = title;
       reflowTitle();
+      if (!pageGrid.hidden) refreshGridPage("scope");
       save.editField("title", input.value.trim());
     });
   }
-  for (const input of document.querySelectorAll("[data-field]")) {
+  for (const input of metadataInputs) {
     const field = input.dataset.field;
     input.value = draft[field] ?? "";
     input.addEventListener("input", () => save.editField(field, input.value.trim() || null));
@@ -173,10 +339,37 @@ async function loadWorkspace() {
   }
   for (const button of document.querySelectorAll("[data-jump]")) {
     button.disabled = false;
-    button.addEventListener("click", () => jumpTo(button.dataset.jump));
+    button.addEventListener("click", () => {
+      const key = button.dataset.jump;
+      const fromMobilePages = button.classList.contains("thumbnail") && paneNav.getClientRects().length;
+      const heading = fromMobilePages ? document.querySelector("#heading-" + key) : null;
+      jumpTo(key, heading);
+      heading?.focus({ preventScroll: true });
+    });
+  }
+  for (const button of viewButtons) {
+    button.disabled = false;
+    button.addEventListener("click", () => {
+      if (button.dataset.documentView === "grid") setDocumentView("grid");
+      else if (!pageGrid.hidden) jumpTo(active);
+    });
+  }
+  const scalePreviews = new ResizeObserver((entries) => {
+    for (const { target, contentRect } of entries) {
+      if (contentRect.width) target.style.setProperty("--page-preview-scale", contentRect.width / 720);
+    }
+  });
+  for (const card of gridCards) {
+    scalePreviews.observe(card.querySelector(".page-grid-preview"));
+    card.querySelector("button").addEventListener("click", () => {
+      const key = card.dataset.gridPage;
+      const heading = document.querySelector("#heading-" + key);
+      jumpTo(key, key === "scope" ? undefined : heading);
+      heading.focus({ preventScroll: true });
+    });
   }
   canvas.addEventListener("scroll", () => {
-    if (canvas.scrollTop === jumpPosition) return;
+    if (!pageGrid.hidden || !canvas.clientHeight || canvas.scrollTop === jumpPosition) return;
     jumpPosition = null;
     const boundary = canvas.getBoundingClientRect().top + Math.min(150, canvas.clientHeight * 0.3);
     const current = [...sectionNodes].reverse().find((node) => node.closest(".paper").getBoundingClientRect().top <= boundary);
@@ -191,12 +384,31 @@ async function loadWorkspace() {
     jumpTo(key);
   }
 
-  connectTimelineEditor(() => bodies.plan, (value) => editSection("plan", value));
+  connectTimelineEditor(() => bodies.plan, (value) => {
+    updateEditor("plan", value);
+    save.editSection("plan", value);
+    save.flush().catch(() => {});
+  });
   connectChat({
     url, draftSave: save, headings, history: draft.chat_messages,
     getActive: () => active,
     getSections: () => ({ ...bodies }),
-    editSection,
+    showPreview, closePreview,
+    applySuggestion(key, original, proposed) {
+      const heading = document.querySelector("#heading-" + key);
+      editSection(key, proposed);
+      undoBySection.set(key, original);
+      const actions = document.querySelector(`[data-suggestion-undo="${key}"]`);
+      actions.hidden = false;
+      actions.querySelector("button").onclick = () => {
+        if (!undoBySection.has(key)) return;
+        editSection(key, undoBySection.get(key));
+        heading.focus({ preventScroll: true });
+        jumpTo(key, heading);
+      };
+      jumpTo(key, heading);
+      heading.focus({ preventScroll: true });
+    },
   });
   connectSaveConflict({
     save,
@@ -206,7 +418,7 @@ async function loadWorkspace() {
     applyDraft: (merged) => {
       for (const input of titleInputs) input.value = merged.title;
       reflowTitle();
-      for (const input of document.querySelectorAll("[data-field]")) {
+      for (const input of metadataInputs) {
         input.value = merged[input.dataset.field] ?? "";
       }
       for (const [key, value] of Object.entries(merged.sections)) updateEditor(key, value);

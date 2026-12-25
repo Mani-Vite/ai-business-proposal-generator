@@ -34,6 +34,20 @@ def metadata_cells(proposal: dict) -> list[tuple[str, str]]:
     return [(label, proposal[key] or "TBD") for key, label in fields] + [("Status", "Draft")]
 
 
+COVER_VALUE_LIMIT = 120
+
+
+def cover_cells(proposal: dict) -> list[tuple[str, str]]:
+    return [
+        (label, value if len(value) <= COVER_VALUE_LIMIT else "See proposal details")
+        for label, value in metadata_cells(proposal)
+    ]
+
+
+def full_cover_details(proposal: dict) -> Iterator[tuple[str, str]]:
+    return ((label, value) for label, value in metadata_cells(proposal) if len(value) > COVER_VALUE_LIMIT)
+
+
 def contents_links() -> Iterator[tuple[str, str]]:
     for number, (key, heading) in enumerate(SECTION_SHORT_HEADINGS.items(), 1):
         yield key, f"{number}. {heading}"
@@ -53,7 +67,7 @@ def diagram_phases(lines: list[str]) -> list[Phase]:
             label = label.strip()
             start = int(first) if first else None
             end = int(last or first) if first else None
-            if (len(phases) == 5 or number.lstrip("0") != str(len(phases) + 1)
+            if (number.lstrip("0") != str(len(phases) + 1)
                     or not 1 <= len(label) <= 32 or "[" in label
                     or (start is not None and not start <= end <= 104)):
                 return []
@@ -72,6 +86,12 @@ def phase_labels(phases: list[Phase]) -> Iterator[tuple[str, str]]:
         else:
             timing = f"Weeks {phase.start}–{phase.end}"
         yield timing, phase.label
+
+
+def phase_rows(phases: list[Phase]) -> Iterator[list[tuple[str, str]]]:
+    labels = list(phase_labels(phases))
+    for start in range(0, len(labels), 5):
+        yield labels[start:start + 5]
 
 
 def inline_runs(text: str) -> Iterator[tuple[str, bool]]:

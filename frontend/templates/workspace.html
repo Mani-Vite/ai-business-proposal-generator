@@ -4,20 +4,24 @@
 <script type="module" src="{{ url_for('static', path='js/workspace.js') }}"></script>
 {% endblock %}
 {% block body %}
-<div class="workspace" id="workspace" data-proposal-id="{{ proposal_id }}">
+<div class="workspace" id="workspace" data-mobile-pane="document" data-proposal-id="{{ proposal_id }}">
   <header class="workspace-bar flex items-center justify-between gap-3">
     <div class="workspace-title flex items-center gap-3">
       <a class="back-link" href="/"><span aria-hidden="true">←</span> Home</a>
-      <input id="bar-title" type="text" maxlength="180" aria-label="Proposal title in toolbar" placeholder="Proposal title" disabled>
+      <div class="workspace-brand">
+        <span>ProposalAI</span>
+        <input id="bar-title" type="text" maxlength="180" aria-label="Proposal title in toolbar" placeholder="Proposal title" disabled>
+      </div>
     </div>
     <div class="bar-actions flex items-center gap-3">
-      <button id="reset-layout" type="button" class="button button-secondary" title="Restore default panel widths">Reset widths</button>
+      <span id="toolbar-page-position" class="toolbar-page-position">Page 1 of {{ headings|length }}</span>
       <span id="save-state" role="status">Loading…</span>
       <button id="retry-save" class="button button-secondary" type="button" hidden>Retry save</button>
+      <button id="reset-layout" type="button" class="button button-secondary" title="Restore default panel widths">Reset View</button>
       <details class="export-menu" id="export-menu">
-        <summary class="button button-secondary export-trigger">
-          <span class="download-icon" aria-hidden="true"></span>
-          Export
+        <summary class="button button-primary export-trigger">
+          <span class="export-label">Download &amp; Export</span>
+          <span class="export-label-short">Export</span>
           <span class="export-chevron" aria-hidden="true"></span>
         </summary>
         <div class="export-options">
@@ -28,12 +32,17 @@
     </div>
   </header>
   <p id="workspace-status" class="workspace-notice" role="status" hidden></p>
+  <nav class="workspace-panes" aria-label="Workspace panels">
+    <button type="button" data-workspace-pane="assistant" aria-controls="chat-panel" aria-pressed="false">Assistant</button>
+    <button type="button" data-workspace-pane="document" aria-controls="canvas" aria-pressed="true">Document</button>
+    <button type="button" data-workspace-pane="pages" aria-controls="pages-panel" aria-pressed="false">Pages</button>
+  </nav>
   <div class="workspace-scroll">
     <div class="workspace-columns">
       <aside class="chat-panel" id="chat-panel" aria-labelledby="chat-heading">
         <header class="chat-heading">
           <div class="flex items-center justify-between gap-2">
-            <h2 id="chat-heading"><span class="assistant-mark" aria-hidden="true">✦</span> AI Assistant</h2>
+            <h2 id="chat-heading"><span class="assistant-mark" aria-hidden="true"></span> AI Assistant</h2>
             {% if sample %}<span class="mode-label">Sample</span>{% endif %}
           </div>
           <p id="active-section">Select a section to refine</p>
@@ -53,7 +62,22 @@
         </div>
       </aside>
       <div class="panel-divider" data-divider="chat" role="separator" aria-orientation="vertical" aria-label="Resize chat panel" aria-controls="chat-panel" tabindex="0"></div>
-      <main class="canvas" id="canvas" aria-label="Editable proposal">
+      <main class="canvas" id="canvas" aria-label="Proposal document">
+        <div class="document-view-bar">
+          <div class="document-view-switch" role="group" aria-label="Document view">
+            <button type="button" data-document-view="single" aria-controls="proposal-paper" aria-pressed="true" disabled>Single</button>
+            <button type="button" data-document-view="grid" aria-controls="proposal-grid" aria-pressed="false" disabled>Grid</button>
+          </div>
+        </div>
+        <div id="proposal-grid" class="page-grid" aria-label="Proposal pages" hidden>
+          {% for key, label in headings.items() %}
+          <div class="page-grid-card" data-grid-page="{{ key }}">
+            <div class="page-grid-preview" aria-hidden="true" inert></div>
+            <p>{{ loop.index }}. {{ label }}</p>
+            <button class="page-grid-open" type="button" aria-label="Open page {{ loop.index }}, {{ label }}"></button>
+          </div>
+          {% endfor %}
+        </div>
         <div id="proposal-paper" hidden>
           {% for key, label in headings.items() %}
           <article class="paper" id="page-{{ key }}" aria-labelledby="heading-{{ key }}">
@@ -77,17 +101,33 @@
             {% endif %}
             <section class="document-section" id="section-{{ key }}" data-key="{{ key }}">
               <div class="section-header">
-                <h2 id="heading-{{ key }}"><span>{{ loop.index }}.</span> {{ label }}</h2>
+                <h2 id="heading-{{ key }}" tabindex="-1"><span>{{ loop.index }}.</span> {{ label }}</h2>
               </div>
               {% if key == 'plan' %}
-              <figure id="phase-diagram" class="phase-diagram" hidden>
-                <div class="section-header">
-                  <figcaption id="phase-caption">Implementation sequence</figcaption>
-                  <button class="button button-secondary button-small" type="button" id="edit-timeline">Edit timeline</button>
-                </div>
+              <figure id="phase-diagram" class="phase-diagram" aria-labelledby="phase-caption" hidden>
+                <figcaption class="section-header timeline-heading">
+                  <span id="phase-caption">Implementation sequence</span>
+                  <button type="button" class="button button-secondary button-small" id="add-phase">Add phase</button>
+                </figcaption>
                 <ol id="phase-steps"></ol>
+                <p id="timeline-status" class="sr-only" role="status"></p>
               </figure>
               {% endif %}
+              <div class="suggestion-document" data-suggestion-document="{{ key }}" hidden>
+                <div class="section-tools">
+                  <strong>Suggestion preview</strong>
+                  <div>
+                    <button type="button" class="button button-secondary button-small" data-swap-preview>Show original</button>
+                    <button type="button" class="button button-secondary button-small" data-close-preview>Close preview</button>
+                  </div>
+                </div>
+                <p data-preview-note>Highlights show additions and edits.</p>
+                <div class="section-preview" data-suggestion-body></div>
+              </div>
+              <div class="section-tools suggestion-undo" data-suggestion-undo="{{ key }}" hidden>
+                <span role="status">Suggestion applied</span>
+                <button type="button" class="button button-secondary button-small" data-undo-suggestion>Undo</button>
+              </div>
               <div class="section-preview" id="body-{{ key }}" data-body="{{ key }}"></div>
               <p class="section-edit-notice" data-edit-notice="{{ key }}" role="status" hidden></p>
             </section>
@@ -115,6 +155,15 @@
     </div>
   </div>
 </div>
+<dialog id="export-review" class="timeline-editor export-review" aria-labelledby="export-review-title">
+  <h2 id="export-review-title">Review before export</h2>
+  <p id="export-review-summary"></p>
+  <ul id="export-review-issues"></ul>
+  <footer>
+    <button type="button" id="cancel-export-review" class="button button-secondary">Cancel</button>
+    <button type="button" id="confirm-export" class="button button-primary">Download</button>
+  </footer>
+</dialog>
 <dialog id="save-conflict" class="timeline-editor save-conflict" aria-labelledby="save-conflict-title">
   <form id="save-conflict-form">
     <h2 id="save-conflict-title">Review save conflict</h2>
@@ -128,14 +177,17 @@
   </form>
 </dialog>
 <dialog id="timeline-editor" class="timeline-editor" aria-labelledby="timeline-editor-title">
-  <form id="timeline-form">
-    <h2 id="timeline-editor-title">Edit implementation timeline</h2>
-    <p>Week numbers are optional and relative to project kickoff.</p>
-    <div id="timeline-fields"></div>
+  <form id="timeline-form" novalidate>
+    <h2 id="timeline-editor-title">Edit phase</h2>
+    <div id="timeline-fields">
+      <label>Phase name<input name="label" type="text" required></label>
+      <label>Start week<input name="start" type="number" min="1" max="104" inputmode="numeric" placeholder="Unscheduled"></label>
+      <label>End week <span>(optional)</span><input name="end" type="number" min="1" max="104" inputmode="numeric" placeholder="Same as start"></label>
+    </div>
     <p id="timeline-error" role="alert" hidden></p>
     <footer>
       <button type="button" class="button button-secondary" id="cancel-timeline">Cancel</button>
-      <button type="submit" class="button button-primary">Apply to document</button>
+      <button type="submit" class="button button-primary">Save phase</button>
     </footer>
   </form>
 </dialog>

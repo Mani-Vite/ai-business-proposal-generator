@@ -3,32 +3,48 @@
 {% block scripts %}
 <script type="module" src="{{ url_for('static', path='js/home.js') }}"></script>
 {% endblock %}
+{% macro example_icon(kind) %}
+<svg class="example-icon" width="18" height="18" viewBox="0 0 24 24" fill="none"
+     stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  {% if kind == 'business' %}
+  <path d="M7 3h7l4 4v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z M14 3v5h4 M8 17v-3 M11 17v-5 M14 17v-2"/>
+  {% elif kind == 'project' %}
+  <path d="M3 7h6 M15 7h6 M3 17h10 M19 17h2"/>
+  <circle cx="12" cy="7" r="3"/><circle cx="16" cy="17" r="3"/>
+  {% elif kind == 'grant' %}
+  <path d="M10 18H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3 M7 8h9 M7 12h3 M14 16v5l3-1 3 1v-5"/>
+  <circle cx="17" cy="13" r="4"/>
+  {% else %}
+  <path d="M4 19v-4 M9 19v-7 M14 19v-4 M19 19v-9 M4 11l5-4 5 2 6-6 M15 3h5v5"/>
+  {% endif %}
+</svg>
+{% endmacro %}
 {% block body %}
 <header class="home-header">
   <div class="header-inner">
-    <a class="brand" href="/" aria-label="ProposalAI home"><span class="brand-mark" aria-hidden="true">✦</span> ProposalAI</a>
+    <a class="brand" href="/" aria-label="ProposalAI home"><span class="brand-mark" aria-hidden="true"></span> ProposalAI</a>
     {% if sample %}<span class="mode-label">Sample mode</span>{% endif %}
   </div>
 </header>
 <main class="home-main mx-auto w-full">
   <div class="hero">
-    <h1>AI Business <span>Proposal Generator</span></h1>
+    <h1><span class="hero-line">AI Business</span> Proposal <em>Generator</em></h1>
     <p>Turn a project brief into a client-ready proposal you can edit, refine, and export.</p>
   </div>
   <section class="examples" aria-labelledby="example-heading">
     <h2 id="example-heading" class="small-heading">Start with an example</h2>
     <div class="example-grid grid gap-3 sm:grid-cols-2">
       <button class="example-card" aria-pressed="false" type="button" data-example="Draft a business proposal for a SaaS startup seeking $500,000 in seed funding. Include a product roadmap and delivery risks.">
-        <strong><span class="example-icon" aria-hidden="true">◈</span>Business Proposal<span class="example-arrow" aria-hidden="true">↗</span></strong><span>Product roadmap and seed funding for a SaaS startup.</span>
+        <strong>{{ example_icon('business') }}Business Proposal<span class="example-arrow" aria-hidden="true">↗</span></strong><span>Product roadmap and seed funding for a SaaS startup.</span>
       </button>
       <button class="example-card" aria-pressed="false" type="button" data-example="Propose a phased migration of a retailer’s on-premise systems to AWS over 12 weeks. Keep checkout available throughout.">
-        <strong><span class="example-icon" aria-hidden="true">⇄</span>Project Proposal<span class="example-arrow" aria-hidden="true">↗</span></strong><span>A phased cloud migration for an online retailer.</span>
+        <strong>{{ example_icon('project') }}Project Proposal<span class="example-arrow" aria-hidden="true">↗</span></strong><span>A phased cloud migration for an online retailer.</span>
       </button>
       <button class="example-card" aria-pressed="false" type="button" data-example="Draft a grant proposal requesting $50,000 for an after-school STEM program. Include delivery milestones and ways to measure participation.">
-        <strong><span class="example-icon" aria-hidden="true">✳</span>Grant Proposal<span class="example-arrow" aria-hidden="true">↗</span></strong><span>Funding for an after-school STEM program.</span>
+        <strong>{{ example_icon('grant') }}Grant Proposal<span class="example-arrow" aria-hidden="true">↗</span></strong><span>Funding for an after-school STEM program.</span>
       </button>
       <button class="example-card" aria-pressed="false" type="button" data-example="Draft a sales proposal for a six-month SEO and content program to help an online retailer grow organic revenue.">
-        <strong><span class="example-icon" aria-hidden="true">↗</span>Sales Proposal<span class="example-arrow" aria-hidden="true">↗</span></strong><span>An SEO and content strategy for an e-commerce brand.</span>
+        <strong>{{ example_icon('sales') }}Sales Proposal<span class="example-arrow" aria-hidden="true">↗</span></strong><span>An SEO and content strategy for an e-commerce brand.</span>
       </button>
     </div>
   </section>

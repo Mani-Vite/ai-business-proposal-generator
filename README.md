@@ -38,10 +38,10 @@ AI_MODE=sample python -m uvicorn app.main:app --reload
 Keep FastAPI running and open [ProposalAI](http://127.0.0.1:8000). The frontend is served by FastAPI, so the browser is the only additional step.
 
 1. Enter a project brief or select an example, then click **Generate**.
-2. In the workspace, drag either divider to resize the panes. Use **Reset widths** to restore the defaults.
-3. Click any paragraph, heading, or table cell in the document and type directly. Edits are saved automatically. If the same part of the draft changed elsewhere, use **Review changes** to choose which version to keep. Use **Edit timeline** on a staged implementation plan to change phase names and relative week ranges.
-4. Ask the AI to refine a section or choose a suggested follow-up. Review the change and choose **Apply** or **Discard**.
-5. Once the toolbar shows **Saved**, use **Export** to download Word or PDF. PDF export is designed for English and identifies the field or section if it encounters unsupported characters.
+2. In the workspace, drag either divider to resize the panes. Use **Reset View** to restore the defaults. Use **Grid** to see the document pages together, then select a page to open it in **Single** view.
+3. Click any paragraph, heading, or table cell in the document and type directly. Edits are saved automatically. If the same part of the draft changed elsewhere, use **Review changes** to choose which version to keep. Tap a phase in the implementation timeline to change its name or weeks. Use **Add phase** to extend the schedule. Leave the end week blank for a one-week phase.
+4. Ask the AI to refine a section or choose a suggested follow-up. Use **Preview in document** to see highlights in the center pane. Choose **Apply** or **Discard**. After applying, you can undo the suggestion from the affected section before editing that section again.
+5. Once the toolbar shows **Auto-saved**, use **Download & Export** and review any flagged details before downloading Word or PDF. Both formats include a cover page. PDF export is designed for English and identifies the field or section if it encounters unsupported characters.
 6. Return to Home and open the draft from **Recent drafts** to review saved edits and conversation history.
 
 To check the guardrail, ask the workspace chat “What is the tallest mountain in the world?” The assistant should introduce itself as the Business Proposal Generator AI and suggest proposal-related requests. The draft and saved history should stay the same.
@@ -54,7 +54,7 @@ From the repository root, use the backend virtual environment and Node.js.
 
 ```sh
 (cd backend && .venv/bin/python -m unittest discover -s tests -v)
-node --test frontend/tests/save.test.mjs
+node --test frontend/tests/*.test.mjs
 ```
 
 ## Rebuild frontend styles after editing

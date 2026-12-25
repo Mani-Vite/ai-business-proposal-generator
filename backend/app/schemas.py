@@ -2,6 +2,8 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from .ai.presentation import clean_generated_text
+
 SectionKey = Literal["scope", "solutions", "plan", "milestones", "risks"]
 SECTION_HEADINGS: dict[SectionKey, str] = {
     "scope": "Project Scope",
@@ -103,6 +105,11 @@ class ChatReply(Contract):
     section_key: SectionKey | None = Field(description="Target section for suggestions only. Use null otherwise.")
     proposed_text: Body | None = Field(description="Full replacement text for suggestions only. Use null otherwise.")
     follow_ups: list[FollowUp] = Field(default_factory=list, max_length=3)
+
+    @model_validator(mode="before")
+    @classmethod
+    def clean_presentation(cls, value):
+        return clean_generated_text(value)
 
     @model_validator(mode="after")
     def validate_reply(self):

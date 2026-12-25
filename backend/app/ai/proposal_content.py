@@ -7,6 +7,7 @@ from pydantic import AfterValidator, Field, StringConstraints, model_validator
 
 from ..proposal_tables import table_lines
 from ..schemas import Contract, GeneratedProposal, Metadata, Sections, Title, plain_text
+from .presentation import clean_generated_text
 
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=90), AfterValidator(plain_text)]
 Prose = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1800), AfterValidator(plain_text)]
@@ -131,6 +132,11 @@ class DetailedProposal(Contract):
     plan: PlanContent
     milestones: MilestoneContent
     risks: RiskContent
+
+    @model_validator(mode="before")
+    @classmethod
+    def clean_presentation(cls, value):
+        return clean_generated_text(value)
 
     @classmethod
     def provider_schema(cls) -> dict:
